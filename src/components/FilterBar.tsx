@@ -40,7 +40,6 @@ export function FilterBar({
 }: FilterBarProps) {
   const [optionsOpen, setOptionsOpen] = useState(false);
   const searchInput = useRef<HTMLInputElement>(null);
-
   const resultsLabel = useRef<HTMLParagraphElement>(null);
   const { search, building, mode } = filters;
   const query = normalize(search);
@@ -62,6 +61,7 @@ export function FilterBar({
     grouped.set(room.building, group);
   }
   const resultCount = Array.from(grouped.values()).reduce((count, group) => count + group.length, 0);
+  const slot = `${day.name} · Period ${period.number} · ${period.startTime}–${period.endTime}`;
   const source = refreshFailed ? 'Timetable update unavailable' : savedSource ? 'Saved ' + sourceLabel : sourceLabel;
   const scope = following ? (viewingCurrent ? 'Now' : upcoming ? 'Next slot' : 'Timetable preview') : 'Selected slot';
   const returnLabel = followLabel === 'Now' ? 'Back to now' : followLabel === 'Next slot' ? 'Show next slot' : 'Reset time';
@@ -69,7 +69,13 @@ export function FilterBar({
   return (
     <section className="room-finder" aria-labelledby="rooms-title">
       <div className="finder-heading">
-        <h1 id="rooms-title" tabIndex={-1}>Find a room</h1>
+        <div className="finder-title-line">
+          <h1 id="rooms-title" tabIndex={-1}>Find a room</h1>
+          <p role="status" className="finder-count" ref={resultsLabel} tabIndex={-1}>
+            {loading ? 'Loading rooms…' : error ? 'Rooms unavailable' :
+              <>{resultCount} {mode === 'free' ? 'free ' : ''}{resultCount === 1 ? 'room' : 'rooms'}</>}
+          </p>
+        </div>
 
         {(!following || !viewingCurrent) && <div className="finder-time">
           <p className="finder-scope">
@@ -87,7 +93,9 @@ export function FilterBar({
         <div className="finder-start">
           <div className="finder-search">
             <label className="sr-only" htmlFor="room-search">Search rooms</label>
-            <span className="search-icon" aria-hidden="true" />
+            <svg className="finder-search-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+              <circle cx="10.5" cy="10.5" r="6.5" /><path d="m16 16 5 5" />
+            </svg>
             <input ref={searchInput} id="room-search" type="search" value={search} onChange={(event) => onChangeFilters({ ...filters, search: event.target.value })}
               placeholder={mode === 'free' ? 'Room or building' : 'Room, subject or teacher'} />
             {search && <button type="button" aria-label="Clear room search" onClick={() => {
@@ -96,7 +104,10 @@ export function FilterBar({
             }}><span aria-hidden="true">×</span></button>}
           </div>
           <button className="finder-options-trigger" type="button" aria-expanded={optionsOpen} aria-controls="finder-options" onClick={() => setOptionsOpen(!optionsOpen)}>
-            Filters <span aria-hidden="true" />
+            <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true">
+              <path d="M3 7h9m5 0h4M3 17h3m5 0h10" /><circle cx="14.5" cy="7" r="2.5" /><circle cx="8.5" cy="17" r="2.5" />
+            </svg>
+            Filters
           </button>
         </div>
         <fieldset id="finder-options" className="finder-options" data-open={optionsOpen}>
@@ -125,13 +136,7 @@ export function FilterBar({
         </fieldset>
       </div>
 
-      <div className="finder-result-heading">
-        <p role="status" className="finder-count" ref={resultsLabel} tabIndex={-1}>
-          {loading ? 'Loading rooms…' : error ? 'Rooms unavailable' :
-            <><strong>{resultCount}</strong> {mode === 'free' ? 'free ' : ''}{resultCount === 1 ? 'room' : 'rooms'}</>}
-        </p>
-        {building && <p className="finder-result-building">{building}</p>}
-      </div>
+      {building && (loading || !resultCount) && <p className="finder-result-building">{building}</p>}
       {(savedSource || refreshFailed) && <p className="finder-source-warning">{source}</p>}
 
       <div className="room-results" aria-busy={loading}>
@@ -140,8 +145,10 @@ export function FilterBar({
             const rooms = grouped.get(name);
             return rooms && (
               <div className="building-group" key={name}>
-                <h3>{name}</h3>
-                <ul className="directory-grid">{rooms.map((room) => <RoomRow showStatus={mode === 'all'} room={room} key={room.id} />)}</ul>
+                <h2>{name === 'Engineering Block (EB)' ? 'Engineering Block' : name}</h2>
+                <ul className="directory-grid">
+                  {rooms.map((room) => <RoomRow key={room.id} room={room} showStatus={mode === 'all'} slot={slot} />)}
+                </ul>
               </div>
             );
           }) : (

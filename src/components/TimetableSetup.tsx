@@ -82,7 +82,7 @@ export function TimetableSetup({
         <header className="setup-sheet-heading">
           <div>
             <h2 id="setup-title" ref={heading} tabIndex={-1}>{editingPreferences ? 'Your timetable choices' : 'Choose your section'}</h2>
-            <p>{editingPreferences ? section?.name : welcome ? 'See your current class and room. You can edit your choices in Settings.'
+            <p>{editingPreferences ? section?.name : welcome ? 'See your classes and rooms. You can change your section in Settings.'
               : 'Start with the section listed by your university.'}</p>
           </div>
           <button className="close-button setup-dismiss" type="button" aria-label="Close timetable setup" onClick={() => dialog.current?.close()}>×</button>
@@ -115,7 +115,7 @@ export function TimetableSetup({
             <p className="setup-state" role="status">Looking up electives and groups for {section?.name}…</p>
           ) : (
             <>
-              <p className="setup-state">{questions.length ? 'Choose the options you take. You can edit these any time in My timetable.'
+              <p className="setup-state">{questions.length ? 'Select the classes you attend. You can change these in Settings.'
                 : 'There are no elective or group choices for this section.'}</p>
               {questions.map((question) => {
                 const response = question.options.find((option) => option.value === answers[question.id]);
@@ -152,7 +152,7 @@ export function TimetableSetup({
           )}
         </div>
 
-        {openChoices > 0 && <p className="setup-open-choices" role="status">
+        {openChoices > 0 && <p className="sr-only" role="status">
           {openChoices} {openChoices === 1 ? 'choice keeps' : 'choices keep'} all listed classes.
         </p>}
         <footer className="setup-sheet-actions">

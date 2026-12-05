@@ -3,6 +3,7 @@ import '@/styles/globals.css';
 import '@/styles/campus.css';
 import '@/styles/room-finder.css';
 import '@/styles/timetable-setup.css';
+import '@/styles/timetable.css';
 
 export const metadata: Metadata = {
   title: 'Free Period | IILM University',

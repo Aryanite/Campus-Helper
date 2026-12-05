@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { getCampusSchedule, isTimeZone } from '@/lib/campus-clock';
+import { CAMPUS_TIME_ZONE, getCampusSchedule, isTimeZone } from '@/lib/campus-clock';
 import { getAvailability, getBootstrapData, getClassTimetable, serializeAvailability } from '@/lib/availability-engine';
 import { getCurrentClasses } from '@/lib/class-agenda';
 import { personalizeTimetable, type PreferenceAnswers, type StudentProfile } from '@/lib/student-timetable';
@@ -18,6 +18,7 @@ import { SettingsDialog } from '@/components/SettingsDialog';
 import { TimetableSetup } from '@/components/TimetableSetup';
 
 type Resource<T> = { data: T | null; error: boolean; loading: boolean; retry: () => void };
+const dateLabel = new Intl.DateTimeFormat('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
 const REFRESH_MS = 5 * 60_000;
 const DEFAULT_SOURCE_KEY = 'freeperiod_use_iilm';
 const SETUP_SEEN_KEY = 'freeperiod_setup_seen';
@@ -306,6 +307,10 @@ function Workspace({ initialData, personal, sourceKey, showRooms, sourceLabel, e
   const activeSnapshot = personal ? initialData : snapshot;
   const { days, periods, classes, metadata } = activeSnapshot;
   const campus = getCampusSchedule(days, periods, now, metadata.validity, metadata.timeZone);
+  const zoneFormatter = useMemo(() => metadata.timeZone && metadata.timeZone !== CAMPUS_TIME_ZONE
+    ? new Intl.DateTimeFormat('en-IN', { timeZone: metadata.timeZone, timeZoneName: 'short' })
+    : null, [metadata.timeZone]);
+  const zoneName = zoneFormatter?.formatToParts(now).find(({ type }) => type === 'timeZoneName')?.value ?? 'IST';
   const section = classes.find((item) => item.name === profile.section || item.id === profile.section);
   const selectedDay = days.find((item) => item.index === roomSelection?.day) ?? campus.roomSlot.day;
   const selectedPeriod = periods.find((item) => item.number === roomSelection?.period) ?? campus.roomSlot.period;
@@ -361,10 +366,10 @@ function Workspace({ initialData, personal, sourceKey, showRooms, sourceLabel, e
   return (
     <>
       <main className="page-width campus-main" id="workspace-main" tabIndex={-1}>
-        <p className="campus-context">
-          <span>{personal ? metadata.institution : 'IILM University · Greater Noida'}</span>
-          {view === 'my-timetable' && metadata.timeZone && <span className="campus-time" title={metadata.timeZone}><time>{campus.clock.time}</time>{metadata.timeZone === 'Asia/Kolkata' && ' IST'}</span>}
-        </p>
+        <div className="agenda-dateline">
+          <time dateTime={new Date(campus.clock.date).toISOString().slice(0, 10)}>{dateLabel.format(campus.clock.date).replace(',', '')}</time>
+          <span><time dateTime={campus.clock.time}>{campus.clock.time}</time> {zoneName}</span>
+        </div>
         {!showRooms && <p className="schedule-only-note">
           {sourceLabel === 'PDF timetable' ? 'Room availability requires a PDF covering all bookings for its listed rooms.'
             : 'This public EduPage timetable provides class schedules. Room availability requires public room schedules.'}
@@ -380,7 +385,7 @@ function Workspace({ initialData, personal, sourceKey, showRooms, sourceLabel, e
         {showRooms && <div hidden={view !== 'room-finder'}>
           <div className="rooms-workspace" id="room-finder" tabIndex={-1}>
           <div className="class-overview">
-            <CampusCard campus={campus} periods={periods} now={now} timeZone={metadata.timeZone}
+            <CampusCard campus={campus} periods={periods}
               sectionName={section?.name} schedule={personalSchedule} incomplete={unselected} classError={classResource.error}
               onRetry={classResource.retry} onOpenSetup={openSetup} canSetUp={classes.length > 0} />
             {!roomSelection && viewingCurrent && roomResource.data && currentClasses.length > 0 && <NearbyRoom

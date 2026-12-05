@@ -1,15 +1,15 @@
 :root {
   color-scheme: light;
-  --paper: #f7f5ed;
-  --surface: #fffefa;
-  --ink: #1c2c24;
-  --muted: #526158;
-  --line: #d5d9ce;
-  --forest: #173e31;
-  --forest-dark: #102e24;
-  --green: #276147;
-  --mist: #e8efe6;
-  --gold: #e6bc5f;
+  --paper: #fbfaf8;
+  --surface: #ffffff;
+  --ink: #191b20;
+  --muted: #53595b;
+  --line: #d9dad7;
+  --forest: #00655f;
+  --forest-dark: #004f4b;
+  --green: #006c66;
+  --mist: #e5f3f0;
+  --gold: #a1ebe1;
   --rust: #864a34;
   --sans: "Segoe UI", system-ui, -apple-system, sans-serif;
   --serif: Georgia, "Times New Roman", serif;
@@ -35,11 +35,8 @@ button, select, input { min-height: 44px; }
 .page-width { width: min(1200px, calc(100% - 64px)); margin-inline: auto; }
 .site-header { border-bottom: 1px solid var(--line); }
 .header-inner { min-height: 67px; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-.wordmark { display: inline-flex; align-items: center; min-height: 44px; text-decoration: none; font-weight: 750; letter-spacing: -.055em; font-size: 24px; white-space: nowrap; }
-.wordmark-icon { width: 28px; height: 28px; margin-right: 9px; display: grid; align-content: center; gap: 3px; padding: 5px; background: var(--forest); border-radius: 3px; }
-.wordmark-icon i { height: 2px; background: #f7edce; }
-.wordmark-icon i:last-child { width: 56%; background: var(--gold); }
-.wordmark-stop { color: var(--green); }
+.wordmark { display: inline-flex; align-items: center; min-height: 44px; text-decoration: none; font-weight: 750; letter-spacing: -.035em; font-size: 24px; white-space: nowrap; }
+.calendar-mark { width: 28px; height: 28px; margin-inline-end: 10px; color: var(--green); fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
 .detail-toggle { width: 8px; height: 8px; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); flex: 0 0 8px; margin-right: 4px; margin-top: -4px; }
 
 .room-modes { display: inline-flex; align-items: center; }

@@ -24,21 +24,26 @@ export function NearbyRoom({ availability, currentClasses }: {
 
   return (
     <div className="nearby-room">
-      {references.size > 1 && <label>
-        <span>Find a room near your class</span>
-        <select value={chosenRoom} onChange={(event) => setChosenRoom(event.target.value)}>
-          <option value="">Choose your classroom</option>
-          {[...references].map(([name, groups]) => <option key={name} value={name}>
-            {name}{groups.size > 0 && ' · ' + [...groups].join(', ')}
-          </option>)}
-        </select>
-      </label>}
-      {room && <div role="status">
-        {nearby && suggestion ? <p><span className="nearby-label">Nearby free room</span><strong>{suggestion.room.name}</strong>
-          <small>{suggestion.relation === 'likely-same-floor' ? 'Likely same floor' : 'Same building'} as {room}</small></p>
-          : <p>{suggestion?.relation === 'another-building' ? 'No free rooms in the same building as ' + room + '.'
-            : 'Room locations are unavailable for a nearby suggestion.'}</p>}
-      </div>}
+      <svg className="nearby-pin" width="24" height="24" viewBox="0 0 24 24" aria-hidden="true">
+        <path fill="currentColor" fillRule="evenodd" d="M12 1.5a8.25 8.25 0 0 0-8.25 8.25c0 5 5.5 10.7 8.25 13 2.75-2.3 8.25-8 8.25-13A8.25 8.25 0 0 0 12 1.5Zm0 4.75a3.5 3.5 0 1 1 0 7 3.5 3.5 0 0 1 0-7Z" />
+      </svg>
+      <div className="nearby-content">
+        {references.size > 1 && <label>
+          <span>Find a room near your class</span>
+          <select value={chosenRoom} onChange={(event) => setChosenRoom(event.target.value)}>
+            <option value="">Choose your classroom</option>
+            {[...references].map(([name, groups]) => <option key={name} value={name}>
+              {name}{groups.size > 0 && ' · ' + [...groups].join(', ')}
+            </option>)}
+          </select>
+        </label>}
+        {room && <div role="status">
+          {nearby && suggestion ? <><h3>Nearby free room</h3><p className="nearby-result"><strong>{suggestion.room.name}</strong>
+            <span>{suggestion.relation === 'likely-same-floor' ? 'Likely same floor' : 'Same building'}<span className="sr-only"> as {room}</span></span></p></>
+            : <p>{suggestion?.relation === 'another-building' ? 'No free rooms in the same building as ' + room + '.'
+              : 'Room locations are unavailable for a nearby suggestion.'}</p>}
+        </div>}
+      </div>
     </div>
   );
 }

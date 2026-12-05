@@ -4,16 +4,18 @@ type FreeRoom = ApiResponseFreeRooms['freeRooms'][number];
 type BookedRoom = ApiResponseFreeRooms['occupiedRooms'][number];
 export type RoomRowData = FreeRoom | BookedRoom;
 
-export function RoomRow({ room, showStatus }: { room: RoomRowData; showStatus: boolean }) {
+export function RoomRow({ room, showStatus, slot }: { room: RoomRowData; showStatus: boolean; slot: string }) {
   const isBooked = 'details' in room;
   return (
     <li className="directory-row">
-      {isBooked ? (
-        <details>
-          <summary className="room-line">
-            <span className="room-name">{room.name}</span>
-            <span className="room-state booked"><i aria-hidden="true" />Booked <span className="detail-toggle" aria-hidden="true" /></span>
-          </summary>
+      <details>
+        <summary className="room-line">
+          <span className="room-name">{room.name}</span>
+          {showStatus && <span className={isBooked ? 'room-state booked' : 'room-state'}>{isBooked ? 'Booked' : 'Free'}</span>}
+          <span className="detail-toggle" aria-hidden="true" />
+        </summary>
+        <p className="room-slot">{slot}</p>
+        {isBooked ? (
           <ul className="bookings">
             {room.details.map((item) => (
               <li key={item.cardId}>
@@ -22,13 +24,8 @@ export function RoomRow({ room, showStatus }: { room: RoomRowData; showStatus: b
               </li>
             ))}
           </ul>
-        </details>
-      ) : (
-        <div className="room-line">
-          <span className="room-name">{room.name}</span>
-          {showStatus && <span className="room-state"><i aria-hidden="true" />Free</span>}
-        </div>
-      )}
+        ) : <p className="room-detail">No class is scheduled in this room for this period.</p>}
+      </details>
     </li>
   );
 }

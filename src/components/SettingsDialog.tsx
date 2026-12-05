@@ -182,12 +182,12 @@ export function SettingsDialog({ source, active, institution, startAtSource = fa
           }} aria-labelledby="settings-preferences-label" aria-describedby="settings-preferences-description">
             <span><strong id="settings-preferences-label">Timetable preferences</strong>
               <small id="settings-preferences-description">{sectionName ? sectionName + ' · Edit electives and groups' : 'Choose your section, electives, and groups'}</small></span>
-            <span aria-hidden="true">→</span>
+            <span className="detail-toggle" aria-hidden="true" />
           </button>
           <button type="button" className="settings-row" onClick={() => setShowSource(true)}
             aria-labelledby="settings-source-label" aria-describedby="settings-institution">
             <span><strong id="settings-source-label">Timetable source</strong><small id="settings-institution">{institution}</small></span>
-            <span aria-hidden="true">→</span>
+            <span className="detail-toggle" aria-hidden="true" />
           </button>
           </div>
         ) : <>

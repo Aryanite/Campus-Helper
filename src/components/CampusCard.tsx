@@ -1,14 +1,11 @@
-import { CAMPUS_TIME_ZONE, type getCampusSchedule } from '@/lib/campus-clock';
+import type { ReactNode } from 'react';
+import type { getCampusSchedule } from '@/lib/campus-clock';
 import { getClassAgenda } from '@/lib/class-agenda';
 import type { ClassTimetableResult, Period } from '@/lib/types';
-
-const campusDate = new Intl.DateTimeFormat('en-IN', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
 
 interface CampusCardProps {
   campus: ReturnType<typeof getCampusSchedule>;
   periods: Period[];
-  now: number;
-  timeZone?: string;
   sectionName?: string;
   schedule: ClassTimetableResult | null;
   incomplete: boolean;
@@ -18,46 +15,60 @@ interface CampusCardProps {
   canSetUp: boolean;
 }
 
-export function CampusCard({ campus, periods, now, timeZone = CAMPUS_TIME_ZONE, sectionName, schedule,
-  incomplete, classError, onRetry, onOpenSetup, canSetUp }: CampusCardProps) {
-  const { clock, activePeriod, nextSlot, inPublishedRange } = campus;
-  const zone = timeZone === CAMPUS_TIME_ZONE ? 'IST' : new Intl.DateTimeFormat('en-IN', { timeZone, timeZoneName: 'short' })
-    .formatToParts(now).find(({ type }) => type === 'timeZoneName')?.value;
+function TimelineRow({ time, selected = false, children }: { time: string; selected?: boolean; children: ReactNode }) {
+  return <li className="agenda-row" data-selected={selected}>
+    <time className="agenda-time" dateTime={time}>{time}</time>
+    <span className="agenda-axis" aria-hidden="true"><i /></span>
+    <div className={selected ? 'agenda-entry' : 'agenda-neighbor'}>{children}</div>
+  </li>;
+}
+
+export function CampusCard({ campus, periods, sectionName, schedule, incomplete, classError,
+  onRetry, onOpenSetup, canSetUp }: CampusCardProps) {
+  const { activePeriod, nextSlot } = campus;
   const agenda = schedule ? getClassAgenda(schedule, campus) : null;
-  const inClass = Boolean(agenda?.current.length);
-  const lessons = agenda && (inClass ? agenda.current : agenda.next);
+  const lessons = agenda?.current ?? [];
+  const ordered = [...periods].sort((a, b) => a.startTime.localeCompare(b.startTime));
+  const index = ordered.findIndex(({ number }) => number === activePeriod?.number);
+  const previous = ordered[index - 1];
+  const following = ordered[index + 1];
+  const nextLessons = agenda?.next ?? [];
+  const nextLabel = agenda?.nextOffset === 0 ? 'Today' : nextLessons[0]?.dayName;
 
-  const periodLabel = activePeriod ? `Period ${activePeriod.number}`
-    : inPublishedRange ? 'Between periods' : 'Outside timetable dates';
+  const currentEntry = <>
+    {activePeriod && <p className="agenda-period">Period {activePeriod.number}<span className="sr-only"> in progress</span></p>}
+    {lessons.length ? <ul className="agenda-lessons">{lessons.map((lesson) => <li key={lesson.cardId}>
+      <h3>{lesson.subject.replace(/^\d{2}[A-Z]{2,}\d+[A-Z]?\s*[-–]\s*(?=\S)/, '')}</h3>
+      <div className="agenda-details">
+        <span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 10c0 5-8 12-8 12S4 15 4 10a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="2.5"/></svg>{lesson.classrooms.join(', ') || 'Room not listed'}</span>
+        <span><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 6v6l4 3"/></svg>{lesson.startTime}–{lesson.endTime}</span>
+      </div>
+      {(lessons.length > 1 || incomplete) && lesson.groups.length > 0 && <small>{lesson.groups.join(' / ')}</small>}
+    </li>)}</ul> : <>
+      <h3>{classError ? 'Classes unavailable' : !sectionName ? 'Your class timetable'
+        : !agenda ? 'Loading your classes…' : activePeriod ? 'No class this period'
+        : campus.inPublishedRange ? 'No period in progress' : 'Outside published timetable dates'}</h3>
+      {!sectionName && canSetUp && <button onClick={onOpenSetup} type="button" aria-haspopup="dialog">Choose your section</button>}
+      {classError && <button onClick={onRetry} type="button">Try again</button>}
+    </>}
+    {activePeriod && (!lessons.length || lessons.some((lesson) => lesson.endTime !== activePeriod.endTime)) &&
+      <small>Period ends at {activePeriod.endTime}</small>}
+    {lessons.length > 0 && incomplete && <small>Includes groups you haven’t selected</small>}
+  </>;
 
-  return (
-    <section className="class-card" aria-label="Campus now">
-      <div className="class-card-heading">
-        <span>{inClass ? 'In class now' : lessons?.length ? `Up next · ${agenda?.nextOffset === 0 ? 'Today' : lessons[0].dayName}` : 'Campus now'}</span>
-        {sectionName && <span>{sectionName}</span>}
-      </div>
-      {lessons?.length ? <>
-        <ul className="class-card-lessons">{lessons.map((lesson) => <li key={lesson.cardId}>
-          <h2>{lesson.subject.replace(/^\d{2}[A-Z]{2,}\d+[A-Z]?\s*[-–]\s*(?=\S)/, '')}</h2>
-          <p><strong>{lesson.classrooms.join(', ') || 'Room not listed'}</strong><span>{lesson.startTime}–{lesson.endTime}</span></p>
-          {(lessons.length > 1 || incomplete) && lesson.groups.length > 0 && <small>{lesson.groups.join(' / ')}</small>}
-        </li>)}</ul>
-        {activePeriod && !inClass && <small>No class this period</small>}
-        {incomplete && <small>Includes groups you haven’t selected</small>}
-      </> : <div className="class-card-empty">
-        <h2>{!sectionName ? activePeriod ? `Period ${activePeriod.number} in progress` : periodLabel
-          : classError ? 'Classes unavailable' : !agenda ? 'Loading your classes…' : 'No upcoming class'}</h2>
-        {!sectionName && canSetUp && <button type="button" onClick={onOpenSetup} aria-haspopup="dialog">Set up my timetable</button>}
-        {classError && <button type="button" onClick={onRetry}>Try again</button>}
-      </div>}
-      <div className="bell-clock">
-        <span><time dateTime={clock.time}>{clock.time} {zone}</time> · {campusDate.format(clock.date)}</span>
-        <span>{activePeriod ? `${sectionName ? periodLabel + ' · ' : ''}Ends at ${activePeriod.endTime}`
-          : nextSlot ? `Next period ${nextSlot.offset ? nextSlot.day.name + ' ' : ''}at ${nextSlot.period.startTime}` : sectionName ? periodLabel : ''}</span>
-      </div>
-      {activePeriod && periods.length <= 12 && <div className="bell-strip" aria-hidden="true">
-        {periods.map(({ number }) => <span key={number} data-current={number === activePeriod.number}>{number}</span>)}
-      </div>}
-    </section>
-  );
+  return <section className="student-agenda" aria-labelledby="agenda-section-name">
+    <h2 id="agenda-section-name">{sectionName || 'Campus timetable'}</h2>
+    {activePeriod ? <ol className="agenda-track" aria-label="Campus period timeline">
+      {previous && <TimelineRow time={previous.startTime}>Period {previous.number}</TimelineRow>}
+      <TimelineRow time={activePeriod.startTime} selected>{currentEntry}</TimelineRow>
+      {following && <TimelineRow time={following.startTime}>Period {following.number}</TimelineRow>}
+    </ol> : <div className="agenda-entry agenda-off-hours">{currentEntry}
+      {nextSlot && <small>Next period · {nextSlot.day.name} at {nextSlot.period.startTime}</small>}
+    </div>}
+    {!lessons.length && nextLessons.length > 0 && <div className="agenda-upcoming">
+      <h3>Up next · {nextLabel}</h3>
+      {nextLessons.map((lesson) => <p key={lesson.cardId}><strong>{lesson.subject}</strong><span>{lesson.startTime}–{lesson.endTime} · {lesson.classrooms.join(', ') || 'Room not listed'}</span></p>)}
+      {incomplete && <small>Includes groups you haven’t selected</small>}
+    </div>}
+  </section>;
 }

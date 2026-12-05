@@ -14,13 +14,13 @@ export function CommandHeader({ showRooms, view, onNavigate, onSettings }: {
     <header className="site-header">
       <div className="page-width header-inner">
         <a href={'#' + home} className="wordmark" onClick={(event) => onNavigate(event, home)}>
-          <span className="wordmark-icon" aria-hidden="true"><i /><i /><i /></span>
-          Free Period<span className="wordmark-stop">.</span>
+          <svg className="calendar-mark" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2" /><path d="M3 9h18M7 3v4m10-4v4" /></svg>
+          Free Period
         </a>
         {showRooms && <nav className="campus-nav" aria-label="Main navigation">
           <a href="#room-finder" aria-current={view === 'room-finder' ? 'page' : undefined}
             onClick={(event) => onNavigate(event, 'room-finder')}>
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h16M6 20V5h12v15M10 20v-5h4v5M9 9h1m4 0h1" /></svg>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 21h18M6 21V3h12v18m-3-10v1" /></svg>
             <span>Rooms</span>
           </a>
           <a href="#my-timetable" aria-current={view === 'my-timetable' ? 'page' : undefined}
