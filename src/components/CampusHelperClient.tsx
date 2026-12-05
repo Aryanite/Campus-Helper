@@ -1,21 +1,26 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { getCampusSchedule, isTimeZone } from '@/lib/campus-clock';
 import { getAvailability, getBootstrapData, getClassTimetable, serializeAvailability } from '@/lib/availability-engine';
+import { getCurrentClasses } from '@/lib/class-agenda';
 import { parseEduPageResponse, type ParsedTimetable } from '@/lib/edupage-parser';
 import { connectEduPage, SOURCE_STORAGE_KEY, type ImportedTimetable } from '@/lib/timetable-source';
 import type { ApiResponseFreeRooms, BootstrapData, ClassTimetableResult } from '@/lib/types';
 import { CommandHeader } from '@/components/CommandHeader';
 import { LivePulseStrip } from '@/components/LivePulseStrip';
-import { FilterBar } from '@/components/FilterBar';
+import { DEFAULT_ROOM_FILTERS, FilterBar } from '@/components/FilterBar';
 import { BatchSchedule } from '@/components/BatchSchedule';
 import { LegalModal } from '@/components/LegalModal';
-import { SourceDialog } from '@/components/SourceDialog';
+import { SettingsDialog } from '@/components/SettingsDialog';
 
 type Resource<T> = { data: T | null; error: boolean; loading: boolean; retry: () => void };
 const REFRESH_MS = 5 * 60_000;
 const DEFAULT_SOURCE_KEY = 'freeperiod_use_iilm';
+
+function roomsUrl(day: number, period: number) {
+  return '/api/free-rooms?day=' + day + '&period=' + period;
+}
 
 function useResource<T>(url: string | null, version: string, seed: T | null = null): Resource<T> {
   const [attempt, setAttempt] = useState(0);
@@ -50,7 +55,7 @@ function useResource<T>(url: string | null, version: string, seed: T | null = nu
 export function CampusHelperClient({ initialData }: { initialData: BootstrapData }) {
   const [source, setSource] = useState<ImportedTimetable | null>(null);
   const [savedSource, setSavedSource] = useState<ImportedTimetable | null>(null);
-  const [sourceOpen, setSourceOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const [sourceMessage, setSourceMessage] = useState('');
   const [externalStale, setExternalStale] = useState(false);
   const [legal, setLegal] = useState<'terms' | 'privacy' | null>(null);
@@ -129,7 +134,7 @@ export function CampusHelperClient({ initialData }: { initialData: BootstrapData
       <a href={showRooms ? '#room-finder' : '#my-timetable'} className="skip-link">
         {showRooms ? 'Skip to room finder' : 'Skip to my timetable'}
       </a>
-      <CommandHeader showRooms={showRooms} onSources={() => setSourceOpen(true)} />
+      <CommandHeader showRooms={showRooms} onSettings={() => setSettingsOpen(true)} />
       {sourceMessage && <p className="page-width source-notice" role="status">{sourceMessage}</p>}
       <Workspace key={sourceKey} initialData={personal?.snapshot ?? initialData} personal={personal?.timetable ?? null}
         sourceKey={sourceKey} showRooms={showRooms} sourceLabel={personal && source?.kind === 'pdf' ? 'PDF timetable' : 'EduPage timetable'}
@@ -142,7 +147,8 @@ export function CampusHelperClient({ initialData }: { initialData: BootstrapData
         </div>
       </footer>
       <LegalModal type={legal} onClose={() => setLegal(null)} />
-      {sourceOpen && <SourceDialog source={savedSource} active={Boolean(personal)} onApply={applySource} onClose={() => setSourceOpen(false)} />}
+      {settingsOpen && <SettingsDialog source={savedSource} active={Boolean(personal)} onApply={applySource}
+        institution={personal?.timetable.metadata.institution ?? 'IILM University'} onClose={() => setSettingsOpen(false)} />}
     </>
   );
 }
@@ -161,7 +167,9 @@ function Workspace({ initialData, personal, sourceKey, showRooms, sourceLabel, e
   const [now, setNow] = useState(initialData.serverTime);
   const [savedSection, setSavedSection] = useState('');
   const [roomSelection, setRoomSelection] = useState<{ day: number; period: number } | null>(null);
+  const [roomFilters, setRoomFilters] = useState(DEFAULT_ROOM_FILTERS);
   const [refreshFailed, setRefreshFailed] = useState(false);
+  const sectionPicker = useRef<HTMLButtonElement>(null);
   const sectionKey = personal ? 'campushelper_batch:' + sourceKey : 'campushelper_batch';
   const isPersonal = Boolean(personal);
   const onlySection = isPersonal && initialData.classes.length === 1 ? initialData.classes[0].name : '';
@@ -240,11 +248,29 @@ function Workspace({ initialData, personal, sourceKey, showRooms, sourceLabel, e
   const localClass = useMemo(() => personal && section ? getClassTimetable(personal, section.id) : null, [personal, section]);
   const version = [metadata.fetchedAt, metadata.isFallback].join(':');
   const roomResource = useResource<ApiResponseFreeRooms>(
-    !personal && showRooms ? '/api/free-rooms?day=' + selectedDay.index + '&period=' + selectedPeriod.number : null, version, localRooms ?? snapshotRooms,
+    !personal && showRooms ? roomsUrl(selectedDay.index, selectedPeriod.number) : null, version, localRooms ?? snapshotRooms,
   );
   const classResource = useResource<ClassTimetableResult>(
     !personal && section ? '/api/class-timetable?classId=' + encodeURIComponent(section.id) : null, version, localClass,
   );
+  const liveDay = campus.today?.index;
+  const livePeriod = campus.activePeriod?.number;
+  const separateLiveSlot = showRooms && !viewingCurrent && liveDay !== undefined && livePeriod !== undefined;
+  const liveSeed = separateLiveSlot && liveDay === activeSnapshot.initialDayIndex && livePeriod === activeSnapshot.initialPeriodNum
+    ? activeSnapshot.initialAvailability : null;
+  const localLiveRooms = useMemo(() => personal && separateLiveSlot ? serializeAvailability(getAvailability(personal, {
+    dayIndex: liveDay, periodNumber: livePeriod,
+  })) : null, [personal, separateLiveSlot, liveDay, livePeriod]);
+  const backgroundLive = useResource<ApiResponseFreeRooms>(
+    separateLiveSlot && !personal ? roomsUrl(liveDay, livePeriod) : null, version, localLiveRooms ?? liveSeed,
+  );
+  const liveRooms = separateLiveSlot ? backgroundLive : roomResource;
+  const currentClasses = classResource.data ? getCurrentClasses(classResource.data, campus) : [];
+
+  function browseLiveRooms() {
+    setRoomSelection(null);
+    setRoomFilters(DEFAULT_ROOM_FILTERS);
+  }
 
   function selectSection(name: string) {
     setSavedSection(name);
@@ -259,7 +285,14 @@ function Workspace({ initialData, personal, sourceKey, showRooms, sourceLabel, e
   return (
       <main className="page-width">
         <LivePulseStrip campus={campus} periods={periods} institution={personal ? metadata.institution : undefined}
-          timeZone={metadata.timeZone} hasRoomFinder={showRooms} now={now} />
+          timeZone={metadata.timeZone} hasRoomFinder={showRooms} now={now}
+          contextKey={[section?.id, liveDay, livePeriod].join(':')}
+          liveRoom={showRooms ? {
+            availability: liveRooms.data, currentClasses, hasSection: Boolean(section), loadingClass: classResource.loading,
+            classError: classResource.error, loadingRooms: liveRooms.loading, roomError: liveRooms.error,
+            savedSource: Boolean(liveRooms.data && (liveRooms.data.metadata.isFallback || refreshFailed || externalStale)),
+            onChooseSection: () => sectionPicker.current?.click(), onBrowseRooms: browseLiveRooms, onRetryRooms: liveRooms.retry,
+          } : null} />
         {!showRooms && <p className="schedule-only-note">
           {sourceLabel === 'PDF timetable' ? 'Room availability requires a PDF covering all bookings for its listed rooms.'
             : 'This public EduPage timetable provides class schedules. Room availability requires public room schedules.'}
@@ -269,7 +302,7 @@ function Workspace({ initialData, personal, sourceKey, showRooms, sourceLabel, e
             campus={campus} days={days} classes={classes} section={section}
             onSelect={selectSection} schedule={classResource.data} loading={classResource.loading}
             error={classResource.error} onRetry={classResource.retry} savedSource={metadata.isFallback || refreshFailed || externalStale}
-            expandWeek={!showRooms}
+            expandWeek={!showRooms} sectionPickerRef={sectionPicker}
           />
           {showRooms && <FilterBar
             days={days} periods={periods} day={selectedDay} period={selectedPeriod}
@@ -281,6 +314,7 @@ function Workspace({ initialData, personal, sourceKey, showRooms, sourceLabel, e
             savedSource={metadata.isFallback || Boolean(roomResource.data?.metadata.isFallback)}
             refreshFailed={refreshFailed || externalStale}
             sourceLabel={sourceLabel}
+            filters={roomFilters} onChangeFilters={setRoomFilters}
           />}
         </div>
       </main>

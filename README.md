@@ -11,7 +11,7 @@ Free Period is a room finder and section timetable for the School of Computer Sc
 
 ## Use another university’s timetable
 
-Open **Timetable source** and choose the campus time zone.
+Open **Settings**, select **Timetable source**, and choose the campus time zone.
 
 - **EduPage link.** Paste a public HTTPS link on the school’s edupage.org domain. The app uses the regular timetable selected by the school, or the published edition identified by the link. The app refreshes the connected timetable while the page is open. The room finder requires public room schedules.
 - **PDF timetable.** Upload a text-based PDF, then check the suggested rows against the document. Add or correct rows using `Day | Start | End | Subject | Section | Room | Teacher`. Table-style PDFs and some weekly grids can be read automatically. Scanned or unusual layouts can be entered by hand in the same editor. The file and reviewed rows stay in your browser.

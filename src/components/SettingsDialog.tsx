@@ -5,17 +5,21 @@ import { makePdfTimetable, parseReviewedRows, REVIEW_FORMAT, suggestPdfRows } fr
 import { connectEduPage } from '@/lib/timetable-source';
 import type { ImportedTimetable } from '@/lib/timetable-source';
 
-interface SourceDialogProps {
+interface SettingsDialogProps {
   source: ImportedTimetable | null;
   active: boolean;
+  institution: string;
   onApply: (source: ImportedTimetable | null) => void;
   onClose: () => void;
 }
 
-export function SourceDialog({ source, active, onApply, onClose }: SourceDialogProps) {
+export function SettingsDialog({ source, active, institution, onApply, onClose }: SettingsDialogProps) {
   const dialog = useRef<HTMLDialogElement>(null);
   const returnFocus = useRef<HTMLElement | null>(null);
   const controller = useRef<AbortController | null>(null);
+  const title = useRef<HTMLHeadingElement>(null);
+  const sourceButton = useRef<HTMLButtonElement>(null);
+  const [showSource, setShowSource] = useState(false);
   const [mode, setMode] = useState<'edupage' | 'pdf'>(source?.kind ?? 'edupage');
   const [link, setLink] = useState(source?.link ?? '');
   const browserZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -39,6 +43,18 @@ export function SourceDialog({ source, active, onApply, onClose }: SourceDialogP
     }
     return () => controller.current?.abort();
   }, []);
+
+  useEffect(() => {
+    if (showSource) title.current?.focus();
+    else sourceButton.current?.focus();
+  }, [showSource]);
+
+  function backToSettings() {
+    controller.current?.abort();
+    setError('');
+    setBusy(false);
+    setShowSource(false);
+  }
 
   function apply(next: ImportedTimetable | null) {
     onApply(next);
@@ -122,7 +138,7 @@ export function SourceDialog({ source, active, onApply, onClose }: SourceDialogP
   }
 
   return (
-    <dialog className="source-dialog" ref={dialog} aria-labelledby="source-title" onClose={() => {
+    <dialog className={showSource ? 'source-dialog' : 'settings-dialog'} ref={dialog} aria-labelledby="settings-title" onClose={() => {
       controller.current?.abort();
       onClose();
       returnFocus.current?.focus();
@@ -130,9 +146,18 @@ export function SourceDialog({ source, active, onApply, onClose }: SourceDialogP
       onClick={(event) => { if (event.target === event.currentTarget) dialog.current?.close(); }}>
       <div className="dialog-inner">
         <div className="dialog-head">
-          <h2 id="source-title">Timetable source</h2>
-          <button type="button" className="close-button" aria-label="Close timetable source" onClick={() => dialog.current?.close()}>×</button>
+          <h2 id="settings-title" tabIndex={-1} ref={title}>{showSource ? 'Timetable source' : 'Settings'}</h2>
+          <button type="button" className="close-button" aria-label={showSource ? 'Close timetable source' : 'Close settings'}
+            onClick={() => dialog.current?.close()}>×</button>
         </div>
+        {!showSource ? (
+          <button type="button" className="settings-row" ref={sourceButton} onClick={() => setShowSource(true)}
+            aria-labelledby="settings-source-label" aria-describedby="settings-institution">
+            <span><strong id="settings-source-label">Timetable source</strong><small id="settings-institution">{institution}</small></span>
+            <span aria-hidden="true">→</span>
+          </button>
+        ) : <>
+        <button type="button" className="settings-back" onClick={backToSettings}>← Back to settings</button>
         {source && <button type="button" className="use-default" onClick={() => apply(active ? null : source)}>
           {active ? 'Switch to IILM University' : 'Use my saved timetable'}
         </button>}
@@ -191,6 +216,7 @@ export function SourceDialog({ source, active, onApply, onClose }: SourceDialogP
             {busy ? mode === 'pdf' ? 'Reading PDF…' : 'Connecting…' : mode === 'pdf' ? 'Use this timetable' : 'Connect EduPage'}
           </button>
         </form>
+        </>}
       </div>
     </dialog>
   );

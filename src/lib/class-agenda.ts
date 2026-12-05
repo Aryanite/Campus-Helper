@@ -7,10 +7,14 @@ export function getDailyClasses(schedule: ClassTimetableResult, dayIndex: number
     .sort((a, b) => a.startTime.localeCompare(b.startTime));
 }
 
-export function getClassAgenda(timetable: ClassTimetableResult, campus: ReturnType<typeof getCampusSchedule>) {
-  const current = campus.today && campus.activePeriod
+export function getCurrentClasses(timetable: ClassTimetableResult, campus: ReturnType<typeof getCampusSchedule>) {
+  return campus.today && campus.activePeriod
     ? (timetable.scheduleByDay[campus.today.index] ?? []).filter((item) => item.periodNumber === campus.activePeriod?.number)
     : [];
+}
+
+export function getClassAgenda(timetable: ClassTimetableResult, campus: ReturnType<typeof getCampusSchedule>) {
+  const current = getCurrentClasses(timetable, campus);
 
   let next: ClassScheduleItem[] = [];
   let nextOffset = 0;

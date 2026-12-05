@@ -1,5 +1,6 @@
 import { CAMPUS_TIME_ZONE, type getCampusSchedule } from '@/lib/campus-clock';
 import type { Period } from '@/lib/types';
+import { MobileOverview, type MobileOverviewProps } from '@/components/MobileOverview';
 
 interface LivePulseStripProps {
   campus: ReturnType<typeof getCampusSchedule>;
@@ -8,20 +9,25 @@ interface LivePulseStripProps {
   timeZone?: string;
   hasRoomFinder: boolean;
   now: number;
+  liveRoom: MobileOverviewProps['liveRoom'];
+  contextKey: string;
 }
 
 const dateFormat = new Intl.DateTimeFormat('en-IN', {
   weekday: 'long', month: 'short', day: 'numeric', timeZone: 'UTC',
 });
 
-export function LivePulseStrip({ campus, periods, institution, timeZone = CAMPUS_TIME_ZONE, hasRoomFinder, now }: LivePulseStripProps) {
+export function LivePulseStrip({ campus, periods, institution, timeZone = CAMPUS_TIME_ZONE, hasRoomFinder, now,
+  liveRoom, contextKey }: LivePulseStripProps) {
   const { clock, activePeriod, nextSlot, inPublishedRange } = campus;
   const status = activePeriod ? 'Period ' + activePeriod.number + ' in progress'
     : inPublishedRange ? 'No period in progress' : 'Outside published timetable dates';
   const zone = timeZone === CAMPUS_TIME_ZONE ? 'IST' : new Intl.DateTimeFormat('en', { timeZone, timeZoneName: 'short' })
     .formatToParts(now).find(({ type }) => type === 'timeZoneName')?.value;
   return (
-    <section className="campus-board" aria-labelledby="page-title">
+    <>
+      <MobileOverview campus={campus} zone={zone} timeZone={timeZone} liveRoom={liveRoom} contextKey={contextKey} />
+      <section className="campus-board" aria-labelledby="page-title">
       <div className="board-message">
         <p className="board-kicker">{institution || <>IILM UNIVERSITY <span aria-hidden="true">/</span> GREATER NOIDA</>}</p>
         <h1 id="page-title">{hasRoomFinder ? 'Find a free room' : 'Find your next class'}<span>.</span></h1>
@@ -45,6 +51,7 @@ export function LivePulseStrip({ campus, periods, institution, timeZone = CAMPUS
             : 'Weekly timetable available below'}
         </p>
       </div>
-    </section>
+      </section>
+    </>
   );
 }

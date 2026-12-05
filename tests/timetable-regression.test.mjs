@@ -12,12 +12,14 @@ const out = mkdtempSync(join(tmpdir(), 'free-period-tests-'));
 let getCampusSchedule, getClassAgenda, getDailyClasses, getAvailability, getCurrentAvailability;
 let getClassTimetable, getBootstrapData, parse, data, schedule;
 let suggestPdfRows, parseReviewedRows, makePdfTimetable, parseEduPageLink, fetchEduPageTimetable, projectPublicTimetable;
+let suggestFreeRoom;
 
 before(() => {
   const compiler = join(dirname(require.resolve('typescript/package.json')), 'bin', 'tsc');
   execFileSync(process.execPath, [
     compiler, '--ignoreConfig', '--module', 'commonjs', '--target', 'es2023', '--skipLibCheck', '--strict', '--esModuleInterop', '--types', 'node',
-    '--outDir', out, 'src/lib/availability-engine.ts', 'src/lib/class-agenda.ts', 'src/lib/timetable-service.ts', 'src/lib/pdf-timetable.ts',
+    '--outDir', out, 'src/lib/availability-engine.ts', 'src/lib/class-agenda.ts', 'src/lib/timetable-service.ts',
+    'src/lib/pdf-timetable.ts', 'src/lib/room-suggestion.ts',
   ], { stdio: 'inherit' });
 
   ({ getCampusSchedule } = require(join(out, 'campus-clock.js')));
@@ -26,6 +28,7 @@ before(() => {
   ({ parseEduPageResponse: parse } = require(join(out, 'edupage-parser.js')));
   ({ suggestPdfRows, parseReviewedRows, makePdfTimetable } = require(join(out, 'pdf-timetable.js')));
   ({ parseEduPageLink, fetchEduPageTimetable, projectPublicTimetable } = require(join(out, 'edupage-fetch.js')));
+  ({ suggestFreeRoom } = require(join(out, 'room-suggestion.js')));
   data = parse(fixture, true, Date.parse('2026-12-04T15:00:00Z'));
   schedule = getClassTimetable(data, data.classes.find((item) => item.name === '2CSE13').id);
 });
@@ -237,4 +240,35 @@ test('reviewed PDF rows preserve original class spans when other sections overla
   assert.equal(sessions.length, 1);
   assert.equal(sessions[0].endTime, '10:00');
   assert.throws(() => parseReviewedRows('Sunday | Invalid | 10:00 | Physics', ''), /Check row 1/);
+});
+
+test('free room suggestions prefer the same named block and its likely floor', () => {
+  const room = (name, building) => ({ id: name, name, short: name, building });
+  const engineering = 'Engineering Block (EB)';
+  const candidates = [
+    room('Law Block 204', 'Law Block'),
+    room('EB 205', engineering),
+    room('EB 206', engineering),
+    room('LAB EB 203', engineering),
+    room('EB 306', engineering),
+  ];
+  const suggestion = suggestFreeRoom(candidates, 'EB 205');
+  assert.equal(suggestion.room.name, 'EB 206');
+  assert.equal(suggestion.relation, 'likely-same-floor');
+  assert.deepEqual(suggestFreeRoom([candidates[0], candidates[4]], 'EB 205'), {
+    room: candidates[4], relation: 'same-building',
+  });
+  assert.equal(suggestFreeRoom([candidates[0]], 'EB 205').relation, 'another-building');
+  assert.equal(suggestFreeRoom([candidates[1]], 'EB 205'), null);
+});
+
+test('free room suggestions avoid a proximity claim for unknown rooms and empty periods', () => {
+  const rooms = [
+    { id: 'a', name: 'Apple Lab', short: 'Apple Lab', building: 'Specialized Labs' },
+    { id: 'b', name: 'EB 202', short: 'EB 202', building: 'Engineering Block (EB)' },
+  ];
+  assert.deepEqual(suggestFreeRoom(rooms, 'Dell Lab'), { room: rooms[1], relation: 'unknown' });
+  assert.deepEqual(suggestFreeRoom(rooms), { room: rooms[1], relation: 'unknown' });
+  assert.deepEqual(suggestFreeRoom(rooms.slice(0, 1)), { room: rooms[0], relation: 'unknown' });
+  assert.equal(suggestFreeRoom([], 'EB 201'), null);
 });

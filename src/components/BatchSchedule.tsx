@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react';
+import type { RefObject } from 'react';
 import type { getCampusSchedule } from '@/lib/campus-clock';
 import { getClassAgenda, getDailyClasses } from '@/lib/class-agenda';
 import type { ClassScheduleItem, ClassTimetableResult, Day, SchoolClass } from '@/lib/types';
@@ -15,6 +16,7 @@ interface BatchScheduleProps {
   onRetry: () => void;
   savedSource: boolean;
   expandWeek?: boolean;
+  sectionPickerRef: RefObject<HTMLButtonElement | null>;
 }
 
 function ClassItems({ items, currentPeriod }: { items: ClassScheduleItem[]; currentPeriod?: number }) {
@@ -38,7 +40,8 @@ function ClassItems({ items, currentPeriod }: { items: ClassScheduleItem[]; curr
   );
 }
 
-export function BatchSchedule({ campus, days, classes, section, onSelect, schedule, loading, error, onRetry, savedSource, expandWeek }: BatchScheduleProps) {
+export function BatchSchedule({ campus, days, classes, section, onSelect, schedule, loading, error, onRetry, savedSource, expandWeek,
+  sectionPickerRef }: BatchScheduleProps) {
   const [query, setQuery] = useState('');
   const [weekDayIndex, setWeekDayIndex] = useState<number | null>(null);
   const picker = useRef<HTMLDialogElement>(null);
@@ -61,6 +64,7 @@ export function BatchSchedule({ campus, days, classes, section, onSelect, schedu
     onSelect(name);
     setWeekDayIndex(null);
     picker.current?.close();
+    sectionPickerRef.current?.focus({ preventScroll: true });
   }
 
   return (
@@ -69,7 +73,7 @@ export function BatchSchedule({ campus, days, classes, section, onSelect, schedu
         <h2 id="my-timetable-title">My timetable</h2>
         {schedule && savedSource && <span className="room-source">Saved timetable</span>}
       </div>
-      <button type="button" className="section-picker" onClick={openPicker} disabled={!classes.length} aria-haspopup="dialog">
+      <button ref={sectionPickerRef} type="button" className="section-picker" onClick={openPicker} disabled={!classes.length} aria-haspopup="dialog">
         <span>{section?.name || 'Choose your section'}</span>
         <span className="chevron" aria-hidden="true" />
       </button>

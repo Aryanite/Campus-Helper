@@ -1,4 +1,3 @@
-import { useState } from 'react';
 import type { ApiResponseFreeRooms, Day, Period } from '@/lib/types';
 import { RoomRow, type RoomRowData } from '@/components/RoomRow';
 
@@ -19,7 +18,12 @@ interface FilterBarProps {
   savedSource: boolean;
   refreshFailed: boolean;
   sourceLabel: string;
+  filters: RoomFilters;
+  onChangeFilters: (filters: RoomFilters) => void;
 }
+
+export type RoomFilters = { search: string; building: string; mode: 'free' | 'all' };
+export const DEFAULT_ROOM_FILTERS: RoomFilters = { search: '', building: '', mode: 'free' };
 
 const byName = new Intl.Collator('en', { numeric: true, sensitivity: 'base' });
 const buildingOrder = ['Engineering Block (EB)', 'Foundation Block', 'Law Block', 'SVH', 'Specialized Labs', 'Campus / Other'];
@@ -30,11 +34,9 @@ function normalize(value: string) {
 
 export function FilterBar({
   days, periods, day, period, onSelect, following, onFollow, viewingCurrent, followLabel,
-  availability, loading, error, onRetry, savedSource, refreshFailed, sourceLabel,
+  availability, loading, error, onRetry, savedSource, refreshFailed, sourceLabel, filters, onChangeFilters,
 }: FilterBarProps) {
-  const [search, setSearch] = useState('');
-  const [building, setBuilding] = useState('');
-  const [mode, setMode] = useState<'free' | 'all'>('free');
+  const { search, building, mode } = filters;
   const query = normalize(search);
   const records: RoomRowData[] = availability ? [...availability.freeRooms, ...availability.occupiedRooms] : [];
   const buildings = Array.from(new Set(records.map((room) => room.building))).sort((a, b) =>
@@ -80,12 +82,12 @@ export function FilterBar({
 
       <div className="room-toolbar">
         <div className="room-modes" role="group" aria-label="Room availability filter">
-          <button type="button" aria-pressed={mode === 'free'} onClick={() => setMode('free')}>Free only</button>
-          <button type="button" aria-pressed={mode === 'all'} onClick={() => setMode('all')}>All rooms</button>
+          <button type="button" aria-pressed={mode === 'free'} onClick={() => onChangeFilters({ ...filters, mode: 'free' })}>Free only</button>
+          <button type="button" aria-pressed={mode === 'all'} onClick={() => onChangeFilters({ ...filters, mode: 'all' })}>All rooms</button>
         </div>
         <label className="building-control">
           <span className="sr-only">Building</span>
-          <select value={building} onChange={(event) => setBuilding(event.target.value)} disabled={!buildings.length}>
+          <select value={building} onChange={(event) => onChangeFilters({ ...filters, building: event.target.value })} disabled={!buildings.length}>
             <option value="">All buildings</option>
             {building && !buildings.includes(building) && <option value={building}>{building}</option>}
             {buildings.map((name) => <option key={name}>{name}</option>)}
@@ -94,7 +96,7 @@ export function FilterBar({
         <label className="room-search">
           <span className="sr-only">Search rooms</span>
           <span className="search-icon" aria-hidden="true" />
-          <input type="search" value={search} onChange={(event) => setSearch(event.target.value)}
+          <input type="search" value={search} onChange={(event) => onChangeFilters({ ...filters, search: event.target.value })}
             placeholder={mode === 'free' ? 'Search room or building' : 'Room, subject or teacher'} />
         </label>
       </div>
@@ -123,8 +125,8 @@ export function FilterBar({
           }) : (
             <div className="empty-state">
               <p>{mode === 'free' && matches.length ? 'No free rooms match these filters.' : search || building ? 'No rooms match these filters.' : 'No rooms are listed for this slot.'}</p>
-              {mode === 'free' && matches.length > 0 && <button type="button" onClick={() => setMode('all')}>Show all rooms</button>}
-              {(search || building) && <button type="button" onClick={() => { setSearch(''); setBuilding(''); }}>Clear filters</button>}
+              {mode === 'free' && matches.length > 0 && <button type="button" onClick={() => onChangeFilters({ ...filters, mode: 'all' })}>Show all rooms</button>}
+              {(search || building) && <button type="button" onClick={() => onChangeFilters({ ...filters, search: '', building: '' })}>Clear filters</button>}
             </div>
           ))}
       </div>
