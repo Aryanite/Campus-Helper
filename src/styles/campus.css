@@ -52,43 +52,49 @@ html { scroll-padding-bottom: calc(var(--bottom-nav-height) + 16px); }
   margin-bottom: 7px;
 }
 .campus-time { font-variant-numeric: tabular-nums; }
-.mobile-campus-card {
+.class-overview { min-width: 0; }
+.class-card {
   display: grid;
-  gap: 8px;
-  margin-top: 12px;
-  padding: 12px 14px;
-  border-radius: 9px;
+  gap: 12px;
+  padding: 16px 20px;
+  border-radius: 12px;
   background: var(--forest);
   color: var(--surface);
   overflow-wrap: anywhere;
 }
-.mobile-campus-clock { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 2px 10px; }
-.mobile-campus-clock time { font: 700 2rem/1.05 var(--mono); letter-spacing: -.07em; }
-.mobile-campus-clock small { color: var(--gold); font-size: .75rem; letter-spacing: 0; }
-.mobile-campus-clock > span, .mobile-campus-card p, .mobile-campus-classes span,
-.mobile-campus-classes small, .mobile-campus-saved { color: #dce8df; font-size: .8125rem; }
-.mobile-campus-card h2 { font-size: 1rem; }
-.mobile-period-track { display: flex; gap: 4px; }
-.mobile-period-track span { flex: 1; border-top: 2px solid #94ab9b; color: #dce8df; padding-top: 2px; font-size: .75rem; }
-.mobile-period-track [data-current="true"] { border-color: var(--gold); color: var(--gold); font-weight: 750; }
-.mobile-campus-classes { border-top: 1px solid #789387; padding-top: 8px; }
-.mobile-campus-classes h3 { color: var(--gold); font-size: .8125rem; }
-.mobile-campus-classes h3:not(:first-child) { margin-top: 6px; }
-.mobile-campus-classes li { display: grid; gap: 2px; margin-block: 3px 6px; }
-.mobile-campus-classes button { min-height: 44px; padding-inline: 0; border: 0; background: transparent; color: var(--surface); text-decoration: underline; text-underline-offset: 3px; font-weight: 700; }
-.mobile-campus-card :focus-visible { outline-color: var(--gold); }
-.rooms-companion { display: none; }
+.class-card-heading, .bell-clock, .class-card-lessons p {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+}
+.class-card-heading, .bell-clock { justify-content: space-between; font-size: .8125rem; }
+.class-card-heading { font-weight: 600; color: #dce8df; }
+.class-card-heading > :first-child { color: #ffe0a0; }
+.class-card h2 { font: 400 clamp(1.625rem, 3vw, 2.25rem)/1.12 var(--serif); }
+.class-card-lessons li + li { margin-top: 12px; }
+.class-card-lessons p { margin-top: 4px; font-variant-numeric: tabular-nums; }
+.class-card-lessons strong { font-size: 1.125rem; font-weight: 600; }
+.class-card-lessons p span, .class-card small, .bell-clock { color: #dce8df; }
+.class-card-empty button { min-height: 48px; border: 0; padding: 0; background: transparent; color: inherit; text-decoration: underline; text-underline-offset: 4px; }
+.class-card :focus-visible { outline-color: var(--gold); }
+.bell-clock { border-top: 1px solid #648374; padding-top: 8px; font-variant-numeric: tabular-nums; }
+.bell-strip { display: flex; gap: 4px; }
+.bell-strip span { flex: 1; padding-top: 2px; border-top: 2px solid #819c8d; color: #dce8df; font: .75rem/1.4 var(--mono); }
+.bell-strip [data-current="true"] { color: var(--gold); border-color: var(--gold); font-weight: 700; }
 .nearby-room {
-  display: grid;
-  gap: 8px;
-  padding: 9px 12px;
+  margin-top: 8px;
+  padding: 8px 16px;
   border-inline-start: 3px solid var(--green);
-  border-radius: 0 6px 6px 0;
   background: var(--mist);
   font-size: .875rem;
   overflow-wrap: anywhere;
 }
-.nearby-room small { display: block; color: var(--muted); font-size: .8125rem; }
+.nearby-room p { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px; }
+.nearby-room small { color: var(--muted); }
+.nearby-room strong { font: 600 1.125rem/1.4 var(--sans); color: var(--forest); }
+.nearby-room label + div { margin-top: 8px; }
+.rooms-workspace { display: grid; gap: 24px; }
 .nearby-room label { display: grid; gap: 3px; font-weight: 650; }
 .nearby-room select { width: min(100%, 24rem); min-height: 48px; border: 1px solid var(--control-line); border-radius: 6px; padding-inline: 8px; background: var(--surface); font-size: 1rem; }
 .room-recommendation:not(:has(.nearby-room)) { display: none; }
@@ -146,7 +152,7 @@ html { scroll-padding-bottom: calc(var(--bottom-nav-height) + 16px); }
 .app-footer { padding-bottom: calc(var(--bottom-nav-height) + 10px); margin-top: 30px; }
 
 @media (min-width: 740px) {
-  .mobile-campus-card { display: none; }
+
   html { scroll-padding-bottom: 16px; }
   .page-width { width: min(1200px, calc(100% - 64px)); }
   .header-inner { min-height: 62px; gap: 18px; }
@@ -161,15 +167,10 @@ html { scroll-padding-bottom: calc(var(--bottom-nav-height) + 16px); }
   .app-footer { padding-bottom: 8px; }
 }
 
-@media (min-width: 1000px) {
-  .rooms-workspace { display: grid; grid-template-columns: minmax(0, 1fr) minmax(225px, .32fr); gap: clamp(24px, 4vw, 54px); align-items: start; }
-  .rooms-companion { display: grid; gap: 7px; margin-top: 6px; padding: 16px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
-  .rooms-companion .timetable-glance { display: grid; grid-area: auto; border: 0; border-top: 1px solid var(--line); border-radius: 0; background: transparent; padding: 9px 0 0; }
-  .companion-section { color: var(--green); font-size: .875rem; font-weight: 750; }
-  .companion-hint { color: var(--muted); font-size: .875rem; }
-  .rooms-companion > a { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 44px; color: var(--green); font-weight: 700; text-underline-offset: 3px; }
+@media (min-width: 900px) {
+  .rooms-workspace { grid-template-columns: minmax(280px, .8fr) minmax(0, 1.4fr); align-items: start; gap: 32px; }
+  .class-card { padding: 24px; gap: 16px; }
 }
-
 @media (max-width: 420px) {
   .app-footer { flex-direction: column; align-items: flex-start; }
   .week-days:has(button:nth-child(7)) { grid-template-columns: repeat(4, minmax(0, 1fr)); }

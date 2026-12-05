@@ -1,4 +1,4 @@
-import { useRef, useState, type ReactNode } from 'react';
+import { useRef, useState } from 'react';
 import type { ApiResponseFreeRooms, Day, Period } from '@/lib/types';
 import { RoomRow, type RoomRowData } from '@/components/RoomRow';
 
@@ -22,8 +22,6 @@ interface FilterBarProps {
   sourceLabel: string;
   filters: RoomFilters;
   onChangeFilters: (filters: RoomFilters) => void;
-  recommendation?: ReactNode;
-  campusCard: ReactNode;
 }
 
 export type RoomFilters = { search: string; building: string; mode: 'free' | 'all' };
@@ -38,11 +36,11 @@ function normalize(value: string) {
 
 export function FilterBar({
   days, periods, day, period, onSelect, following, onFollow, viewingCurrent, followLabel, upcoming,
-  availability, loading, error, onRetry, savedSource, refreshFailed, sourceLabel, filters, onChangeFilters, recommendation, campusCard,
+  availability, loading, error, onRetry, savedSource, refreshFailed, sourceLabel, filters, onChangeFilters,
 }: FilterBarProps) {
   const [optionsOpen, setOptionsOpen] = useState(false);
   const searchInput = useRef<HTMLInputElement>(null);
-  const slotSummary = useRef<HTMLParagraphElement>(null);
+
   const resultsLabel = useRef<HTMLParagraphElement>(null);
   const { search, building, mode } = filters;
   const query = normalize(search);
@@ -69,20 +67,20 @@ export function FilterBar({
   const returnLabel = followLabel === 'Now' ? 'Back to now' : followLabel === 'Next slot' ? 'Show next slot' : 'Reset time';
 
   return (
-    <section id="room-finder" className="room-finder" aria-labelledby="rooms-title" tabIndex={-1}>
+    <section className="room-finder" aria-labelledby="rooms-title">
       <div className="finder-heading">
-        <h1 id="rooms-title">Find a room</h1>
-        {campusCard}
-        <div className="finder-time">
-          <p className="finder-scope" ref={slotSummary} tabIndex={-1}>
+        <h1 id="rooms-title" tabIndex={-1}>Find a room</h1>
+
+        {(!following || !viewingCurrent) && <div className="finder-time">
+          <p className="finder-scope">
             <strong data-live={following && viewingCurrent}>{scope}</strong>
             <span>Period {period.number} · {day.name} · {period.startTime}–{period.endTime}</span>
           </p>
           {!following && <button className="finder-return" type="button" onClick={() => {
             onFollow();
-            requestAnimationFrame(() => slotSummary.current?.focus({ preventScroll: true }));
+            requestAnimationFrame(() => document.getElementById('rooms-title')?.focus({ preventScroll: true }));
           }}>{returnLabel}</button>}
-        </div>
+        </div>}
       </div>
 
       <div className="finder-controls">
@@ -91,24 +89,22 @@ export function FilterBar({
             <label className="sr-only" htmlFor="room-search">Search rooms</label>
             <span className="search-icon" aria-hidden="true" />
             <input ref={searchInput} id="room-search" type="search" value={search} onChange={(event) => onChangeFilters({ ...filters, search: event.target.value })}
-              placeholder={mode === 'free' ? 'Search rooms or buildings' : 'Search rooms, subjects, teachers'} />
+              placeholder={mode === 'free' ? 'Room or building' : 'Room, subject or teacher'} />
             {search && <button type="button" aria-label="Clear room search" onClick={() => {
               onChangeFilters({ ...filters, search: '' });
               searchInput.current?.focus();
             }}><span aria-hidden="true">×</span></button>}
           </div>
-          <div className="finder-actions">
-            <div className="finder-modes" role="group" aria-label="Room availability">
-              <button type="button" aria-pressed={mode === 'free'} onClick={() => onChangeFilters({ ...filters, mode: 'free' })}>Free only</button>
-              <button type="button" aria-pressed={mode === 'all'} onClick={() => onChangeFilters({ ...filters, mode: 'all' })}>All rooms</button>
-            </div>
-            <button className="finder-options-trigger" type="button" aria-expanded={optionsOpen} aria-controls="finder-options" onClick={() => setOptionsOpen(!optionsOpen)}>
-              Time &amp; building <span aria-hidden="true" />
-            </button>
-          </div>
+          <button className="finder-options-trigger" type="button" aria-expanded={optionsOpen} aria-controls="finder-options" onClick={() => setOptionsOpen(!optionsOpen)}>
+            Filters <span aria-hidden="true" />
+          </button>
         </div>
         <fieldset id="finder-options" className="finder-options" data-open={optionsOpen}>
-          <legend className="sr-only">Time and building</legend>
+          <legend className="sr-only">Room filters</legend>
+          <div className="finder-modes" role="group" aria-label="Room availability">
+            <button type="button" aria-pressed={mode === 'free'} onClick={() => onChangeFilters({ ...filters, mode: 'free' })}>Free only</button>
+            <button type="button" aria-pressed={mode === 'all'} onClick={() => onChangeFilters({ ...filters, mode: 'all' })}>All rooms</button>
+          </div>
           <label>Day
             <select value={day.index} onChange={(event) => onSelect(Number(event.target.value), period.number)}>
               {days.map((option) => <option key={option.index} value={option.index}>{option.name}</option>)}
@@ -137,7 +133,6 @@ export function FilterBar({
         {building && <p className="finder-result-building">{building}</p>}
       </div>
       {(savedSource || refreshFailed) && <p className="finder-source-warning">{source}</p>}
-      {recommendation && following && !query && !building && <div className="room-recommendation">{recommendation}</div>}
 
       <div className="room-results" aria-busy={loading}>
         {error ? <div className="empty-state"><p>Room availability couldn’t be loaded.</p><button type="button" onClick={onRetry}>Try again</button></div> :
@@ -146,7 +141,7 @@ export function FilterBar({
             return rooms && (
               <div className="building-group" key={name}>
                 <h3>{name}</h3>
-                <ul className="directory-grid">{rooms.map((room) => <RoomRow room={room} key={room.id} />)}</ul>
+                <ul className="directory-grid">{rooms.map((room) => <RoomRow showStatus={mode === 'all'} room={room} key={room.id} />)}</ul>
               </div>
             );
           }) : (

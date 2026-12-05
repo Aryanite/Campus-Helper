@@ -4,7 +4,7 @@ type FreeRoom = ApiResponseFreeRooms['freeRooms'][number];
 type BookedRoom = ApiResponseFreeRooms['occupiedRooms'][number];
 export type RoomRowData = FreeRoom | BookedRoom;
 
-export function RoomRow({ room }: { room: RoomRowData }) {
+export function RoomRow({ room, showStatus }: { room: RoomRowData; showStatus: boolean }) {
   const isBooked = 'details' in room;
   return (
     <li className="directory-row">
@@ -26,7 +26,7 @@ export function RoomRow({ room }: { room: RoomRowData }) {
       ) : (
         <div className="room-line">
           <span className="room-name">{room.name}</span>
-          <span className="room-state"><i aria-hidden="true" />Free</span>
+          {showStatus && <span className="room-state"><i aria-hidden="true" />Free</span>}
         </div>
       )}
     </li>

@@ -10,9 +10,9 @@ import { connectEduPage, SOURCE_STORAGE_KEY, type ImportedTimetable } from '@/li
 import type { ApiResponseFreeRooms, BootstrapData, ClassTimetableResult } from '@/lib/types';
 import { CommandHeader, type CampusView, type ViewLink } from '@/components/CommandHeader';
 import { DEFAULT_ROOM_FILTERS, FilterBar } from '@/components/FilterBar';
-import { BatchSchedule, TimetableGlance } from '@/components/BatchSchedule';
+import { BatchSchedule } from '@/components/BatchSchedule';
 import { NearbyRoom } from '@/components/NearbyRoom';
-import { MobileCampusCard } from '@/components/MobileCampusCard';
+import { CampusCard } from '@/components/CampusCard';
 import { LegalModal } from '@/components/LegalModal';
 import { SettingsDialog } from '@/components/SettingsDialog';
 import { TimetableSetup } from '@/components/TimetableSetup';
@@ -184,7 +184,7 @@ export function CampusHelperClient({ initialData }: { initialData: BootstrapData
       {sourceMessage && <p className="page-width source-notice" role="status">{sourceMessage}</p>}
       <Workspace key={sourceKey} initialData={personal?.snapshot ?? initialData} personal={personal?.timetable ?? null}
         sourceKey={sourceKey} showRooms={showRooms} sourceLabel={personal && source?.kind === 'pdf' ? 'PDF timetable' : 'EduPage timetable'}
-        externalStale={externalStale} view={view} onNavigate={navigate} onOpenSource={() => setSettingsOpen('source')}
+        externalStale={externalStale} view={view} onOpenSource={() => setSettingsOpen('source')}
         sourceRestored={sourceRestored} renderSettings={(sectionName, onEditPreferences) => settingsOpen && (
           <SettingsDialog source={savedSource} active={Boolean(personal)} onApply={applySource}
             institution={personal?.timetable.metadata.institution ?? 'IILM University'} startAtSource={settingsOpen === 'source'}
@@ -210,13 +210,12 @@ interface WorkspaceProps {
   sourceLabel: string;
   externalStale: boolean;
   view: CampusView;
-  onNavigate: ViewLink;
   onOpenSource: () => void;
   sourceRestored: boolean;
   renderSettings: (sectionName: string | undefined, onEditPreferences: () => void) => ReactNode;
 }
 
-function Workspace({ initialData, personal, sourceKey, showRooms, sourceLabel, externalStale, view, onNavigate, onOpenSource,
+function Workspace({ initialData, personal, sourceKey, showRooms, sourceLabel, externalStale, view, onOpenSource,
   sourceRestored, renderSettings }: WorkspaceProps) {
   const [snapshot, setSnapshot] = useState(initialData);
   const [now, setNow] = useState(initialData.serverTime);
@@ -364,7 +363,7 @@ function Workspace({ initialData, personal, sourceKey, showRooms, sourceLabel, e
       <main className="page-width campus-main" id="workspace-main" tabIndex={-1}>
         <p className="campus-context">
           <span>{personal ? metadata.institution : 'IILM University · Greater Noida'}</span>
-          {metadata.timeZone && <span className="campus-time" title={metadata.timeZone}><time>{campus.clock.time}</time>{metadata.timeZone === 'Asia/Kolkata' && ' IST'}</span>}
+          {view === 'my-timetable' && metadata.timeZone && <span className="campus-time" title={metadata.timeZone}><time>{campus.clock.time}</time>{metadata.timeZone === 'Asia/Kolkata' && ' IST'}</span>}
         </p>
         {!showRooms && <p className="schedule-only-note">
           {sourceLabel === 'PDF timetable' ? 'Room availability requires a PDF covering all bookings for its listed rooms.'
@@ -379,7 +378,15 @@ function Workspace({ initialData, personal, sourceKey, showRooms, sourceLabel, e
           />
         </div>
         {showRooms && <div hidden={view !== 'room-finder'}>
-          <div className="rooms-workspace">
+          <div className="rooms-workspace" id="room-finder" tabIndex={-1}>
+          <div className="class-overview">
+            <CampusCard campus={campus} periods={periods} now={now} timeZone={metadata.timeZone}
+              sectionName={section?.name} schedule={personalSchedule} incomplete={unselected} classError={classResource.error}
+              onRetry={classResource.retry} onOpenSetup={openSetup} canSetUp={classes.length > 0} />
+            {!roomSelection && viewingCurrent && roomResource.data && currentClasses.length > 0 && <NearbyRoom
+              key={`${section?.id}:${campus.clock.date}:${campus.activePeriod?.number}`}
+              availability={roomResource.data} currentClasses={currentClasses} />}
+          </div>
           <FilterBar
             days={days} periods={periods} day={selectedDay} period={selectedPeriod}
             onSelect={(day, period) => setRoomSelection({ day, period })}
@@ -391,25 +398,8 @@ function Workspace({ initialData, personal, sourceKey, showRooms, sourceLabel, e
             refreshFailed={refreshFailed || externalStale}
             sourceLabel={sourceLabel}
             filters={roomFilters} onChangeFilters={setRoomFilters}
-            campusCard={<MobileCampusCard campus={campus} periods={periods} now={now} timeZone={metadata.timeZone}
-              sectionName={section?.name} schedule={personalSchedule} incomplete={unselected} classError={classResource.error}
-              onRetry={classResource.retry} onOpenSetup={openSetup} canSetUp={classes.length > 0}
-              savedSource={metadata.isFallback || refreshFailed || externalStale} />}
             upcoming={Boolean(campus.nextSlot)}
-            recommendation={viewingCurrent && roomResource.data && currentClasses.length > 0 && <NearbyRoom
-              key={`${section?.id}:${campus.clock.date}:${campus.activePeriod?.number}`}
-              availability={roomResource.data} currentClasses={currentClasses} />}
           />
-          <aside className="rooms-companion" aria-labelledby="rooms-companion-title">
-            <h2 id="rooms-companion-title">My timetable</h2>
-            {section && <p className="companion-section">{section.name}</p>}
-            {personalSchedule ? <TimetableGlance campus={campus} schedule={personalSchedule} incomplete={unselected} />
-              : <p className="companion-hint">{section ? classResource.error ? 'Timetable unavailable.' : 'Loading your classes…'
-                : 'See your next class, room, and weekly schedule.'}</p>}
-            <a href="#my-timetable" onClick={(event) => onNavigate(event, 'my-timetable')}>
-              {section ? 'Open timetable' : 'Set up my timetable'} <span aria-hidden="true">→</span>
-            </a>
-          </aside>
           </div>
         </div>}
         {setupMode && <TimetableSetup classes={classes} section={draftSection} timetable={draftResource.data}

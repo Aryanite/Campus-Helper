@@ -3,12 +3,12 @@
 }
 
 .finder-heading {
-  margin-block-end: 18px;
+  margin-block-end: 12px;
 }
 
 .finder-heading h1 {
-  font: 400 clamp(2.25rem, 6vw, 3.25rem)/1.05 var(--serif);
-  letter-spacing: -.055em;
+  font: 400 clamp(1.625rem, 3vw, 2rem)/1.1 var(--serif);
+  letter-spacing: -.025em;
 }
 
 .finder-time,
@@ -59,7 +59,8 @@
 
 .finder-start {
   display: grid;
-  gap: 10px;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
 }
 
 .finder-search {
@@ -132,14 +133,9 @@
   line-height: 1;
 }
 
-.finder-actions {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
 .finder-modes {
+  grid-column: 1 / -1;
+  justify-self: start;
   display: inline-flex;
 }
 
@@ -341,28 +337,8 @@
 }
 
 @media (min-width: 740px) {
-  .finder-start {
-    grid-template-columns: minmax(0, 1fr) auto;
-  }
-
-  .finder-options-trigger {
-    display: none;
-  }
-
-  .finder-options {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr) minmax(0, 1.2fr);
-    gap: 10px;
-    margin-block-start: 10px;
-    padding: 0;
-    border: 0;
-    background: transparent;
-  }
-
-  .finder-options label:last-child {
-    grid-column: auto;
-  }
-
+  .finder-options { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .finder-options label:last-child { grid-column: auto; }
   .room-finder .directory-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }

@@ -27,15 +27,15 @@ export function NearbyRoom({ availability, currentClasses }: {
       {references.size > 1 && <label>
         <span>Find a room near your class</span>
         <select value={chosenRoom} onChange={(event) => setChosenRoom(event.target.value)}>
-          <option value="">Choose your class room</option>
+          <option value="">Choose your classroom</option>
           {[...references].map(([name, groups]) => <option key={name} value={name}>
             {name}{groups.size > 0 && ' · ' + [...groups].join(', ')}
           </option>)}
         </select>
       </label>}
       {room && <div role="status">
-        {nearby && suggestion ? <p><strong>{suggestion.room.name}</strong> is free near {room}
-          <small>{suggestion.relation === 'likely-same-floor' ? 'Likely same floor' : 'Same building'}</small></p>
+        {nearby && suggestion ? <p><span className="nearby-label">Nearby free room</span><strong>{suggestion.room.name}</strong>
+          <small>{suggestion.relation === 'likely-same-floor' ? 'Likely same floor' : 'Same building'} as {room}</small></p>
           : <p>{suggestion?.relation === 'another-building' ? 'No free rooms in the same building as ' + room + '.'
             : 'Room locations are unavailable for a nearby suggestion.'}</p>}
       </div>}
