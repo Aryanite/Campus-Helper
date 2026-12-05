@@ -15,7 +15,7 @@ export const PRIVACY_POLICY = {
     {
       heading: '3. EduPage Session Handling',
       content:
-        'Timetable requests are proxied through our backend service using standard, anonymous guest sessions established with the university EduPage portal. No private user session tokens or personal credentials are required or intercepted.',
+        'The app sends a public EduPage link to the Free Period server to fetch the timetable with an anonymous EduPage guest session. Imported PDF files and reviewed class rows are processed and saved in your browser.',
     },
     {
       heading: '4. Analytics & Cookies',

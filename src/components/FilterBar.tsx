@@ -18,6 +18,7 @@ interface FilterBarProps {
   onRetry: () => void;
   savedSource: boolean;
   refreshFailed: boolean;
+  sourceLabel: string;
 }
 
 const byName = new Intl.Collator('en', { numeric: true, sensitivity: 'base' });
@@ -29,7 +30,7 @@ function normalize(value: string) {
 
 export function FilterBar({
   days, periods, day, period, onSelect, following, onFollow, viewingCurrent, followLabel,
-  availability, loading, error, onRetry, savedSource, refreshFailed,
+  availability, loading, error, onRetry, savedSource, refreshFailed, sourceLabel,
 }: FilterBarProps) {
   const [search, setSearch] = useState('');
   const [building, setBuilding] = useState('');
@@ -53,7 +54,7 @@ export function FilterBar({
     grouped.set(room.building, group);
   }
   const resultCount = Array.from(grouped.values()).reduce((count, group) => count + group.length, 0);
-  const source = refreshFailed ? 'Timetable update unavailable' : savedSource ? 'Saved EduPage timetable' : 'EduPage timetable';
+  const source = refreshFailed ? 'Timetable update unavailable' : savedSource ? 'Saved ' + sourceLabel : sourceLabel;
 
   return (
     <section id="room-finder" className="room-finder" aria-labelledby="rooms-title" tabIndex={-1}>
@@ -127,7 +128,7 @@ export function FilterBar({
             </div>
           ))}
       </div>
-      <p className="availability-note">Free means no class is booked in the timetable. Room access can vary.</p>
+      <p className="availability-note">Free means no class is listed for that room in this timetable. Room access can vary.</p>
     </section>
   );
 }

@@ -2,7 +2,9 @@
   "name": "iilm-free-classroom-finder",
   "version": "1.0.0",
   "description": "IILM University Free Classroom Finder",
-  "engines": { "node": ">=20.9.0" },
+  "engines": {
+    "node": "^20.19.0 || >=22.13.0"
+  },
   "scripts": {
     "dev": "next dev",
     "build": "next build",
@@ -11,6 +13,7 @@
   },
   "dependencies": {
     "next": "^16.3.4",
+    "pdfjs-dist": "5.6.205",
     "react": "^19.2.8",
     "react-dom": "^19.2.8"
   },

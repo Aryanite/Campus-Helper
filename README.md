@@ -9,6 +9,15 @@ Free Period is a room finder and section timetable for the School of Computer Sc
 - **Check the campus clock** in India Standard Time. The app updates while open and uses the published timetable dates for current and next classes.
 - **Keep browsing when EduPage is unavailable.** A saved timetable is labeled in the room finder. A room marked free has no scheduled class for that slot. Access and same-day changes depend on the university.
 
+## Use another university’s timetable
+
+Open **Timetable source** and choose the campus time zone.
+
+- **EduPage link.** Paste a public HTTPS link on the school’s edupage.org domain. The app uses the regular timetable selected by the school, or the published edition identified by the link. The app refreshes the connected timetable while the page is open. The room finder requires public room schedules.
+- **PDF timetable.** Upload a text-based PDF, then check the suggested rows against the document. Add or correct rows using `Day | Start | End | Subject | Section | Room | Teacher`. Table-style PDFs and some weekly grids can be read automatically. Scanned or unusual layouts can be entered by hand in the same editor. The file and reviewed rows stay in your browser.
+
+Leave room coverage off if your PDF contains only your section’s classes. Turn it on only when the PDF covers all bookings for its listed rooms. **Switch to IILM University** returns to the default source.
+
 ---
 ## Discovery & Reverse-Engineering of EduPage DBI Structure
 
@@ -107,7 +116,7 @@ Returns comprehensive parser diagnostics, record counts, and data integrity metr
 ## Setup & Running Locally
 
 ### Prerequisites
-* Node.js 20.9 or later
+* Node.js 20.19+, or 22.13 and later
 * npm
 
 ### Installation

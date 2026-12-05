@@ -86,7 +86,7 @@ export function getCurrentPeriod(periods: Period[], days: Day[], refDate = new D
 
 export function getCurrentAvailability(timetable: ParsedTimetable, refDate = new Date()): CurrentStatusResult {
   const { clock, today, activePeriod, nextSlot, inPublishedRange } = getCampusSchedule(
-    timetable.days, timetable.periods, refDate.getTime(), timetable.metadata.validity,
+    timetable.days, timetable.periods, refDate.getTime(), timetable.metadata.validity, timetable.metadata.timeZone,
   );
   return {
     hasActivePeriod: Boolean(activePeriod),
@@ -135,7 +135,7 @@ export function getClassTimetable(timetable: ParsedTimetable, classId: string): 
 }
 
 export function getBootstrapData(timetable: ParsedTimetable, batchId = '', now = Date.now()): BootstrapData {
-  const { roomSlot } = getCampusSchedule(timetable.days, timetable.periods, now, timetable.metadata.validity);
+  const { roomSlot } = getCampusSchedule(timetable.days, timetable.periods, now, timetable.metadata.validity, timetable.metadata.timeZone);
   const initialDayIndex = roomSlot.day.index;
   const initialPeriodNum = roomSlot.period.number;
   return {

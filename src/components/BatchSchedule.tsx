@@ -14,6 +14,7 @@ interface BatchScheduleProps {
   error: boolean;
   onRetry: () => void;
   savedSource: boolean;
+  expandWeek?: boolean;
 }
 
 function ClassItems({ items, currentPeriod }: { items: ClassScheduleItem[]; currentPeriod?: number }) {
@@ -37,7 +38,7 @@ function ClassItems({ items, currentPeriod }: { items: ClassScheduleItem[]; curr
   );
 }
 
-export function BatchSchedule({ campus, days, classes, section, onSelect, schedule, loading, error, onRetry, savedSource }: BatchScheduleProps) {
+export function BatchSchedule({ campus, days, classes, section, onSelect, schedule, loading, error, onRetry, savedSource, expandWeek }: BatchScheduleProps) {
   const [query, setQuery] = useState('');
   const [weekDayIndex, setWeekDayIndex] = useState<number | null>(null);
   const picker = useRef<HTMLDialogElement>(null);
@@ -94,7 +95,7 @@ export function BatchSchedule({ campus, days, classes, section, onSelect, schedu
       </div>
 
       {agenda?.hasClasses && (
-        <details className="weekly-schedule">
+        <details className="weekly-schedule" open={expandWeek}>
           <summary>Weekly timetable <span className="detail-toggle" aria-hidden="true" /></summary>
           <div className="week-days" role="group" aria-label="Timetable day">
             {days.map((day) => (

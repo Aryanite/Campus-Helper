@@ -1,7 +1,8 @@
 import fs from 'fs';
 import path from 'path';
 import { randomUUID } from 'crypto';
-import { RawEduPageResponse } from './types';
+import { fetchEduPageTimetable, isTimetableResponse } from './edupage-fetch';
+import type { RawEduPageResponse } from './types';
 
 interface CacheEntry {
   data: RawEduPageResponse;
@@ -17,15 +18,6 @@ const CACHE_TTL_MS = parseInt(process.env.CACHE_TTL_MS || '3600000', 10); // def
 const CACHE_DIR = path.join(process.cwd(), 'data');
 const RUNTIME_CACHE_FILENAME = '.edupage-cache.json';
 const RUNTIME_CACHE = path.join(CACHE_DIR, RUNTIME_CACHE_FILENAME);
-
-function isTimetableResponse(value: unknown): value is RawEduPageResponse {
-  const tables = (value as RawEduPageResponse | null)?.r?.dbiAccessorRes?.tables;
-  if (!Array.isArray(tables)) return false;
-  return ['periods', 'days', 'classrooms', 'classes', 'lessons', 'cards'].every((id) =>
-    tables.some((table) => table?.id === id && Array.isArray(table.data_rows)
-      && (id !== 'periods' && id !== 'days' || table.data_rows.length > 0)),
-  );
-}
 
 function getFallbackFilePath(): string {
   return path.join(process.cwd(), 'data', 'fallback-timetable.json');
@@ -101,46 +93,7 @@ let inflightFetch: Promise<{ data: RawEduPageResponse; isFallback: boolean; time
 
 async function doLiveFetch(): Promise<{ data: RawEduPageResponse; isFallback: boolean; timestamp: number }> {
   try {
-    // 1. Obtain anonymous session cookie from EduPage
-    const getRes = await fetch(`${BASE_URL}/timetable/`, {
-      headers: {
-        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
-        'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
-      },
-      signal: AbortSignal.timeout(10000), // 10s timeout
-    });
-
-    if (!getRes.ok) {
-      throw new Error(`EduPage homepage responded with status ${getRes.status}`);
-    }
-
-    const setCookies = (getRes.headers as any).getSetCookie ? (getRes.headers as any).getSetCookie() : [getRes.headers.get('set-cookie')].filter(Boolean);
-    const cookieHeader = setCookies.map((c: string) => c.split(';')[0]).join('; ');
-
-    // 2. Fetch regular timetable database
-    const postRes = await fetch(`${BASE_URL}/timetable/server/regulartt.js?__func=regularttGetData`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'Cookie': cookieHeader,
-        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
-        'Referer': `${BASE_URL}/timetable/`,
-      },
-      body: JSON.stringify({
-        __args: [null, TIMETABLE_NUM],
-        __gsh: '00000000',
-      }),
-      signal: AbortSignal.timeout(15000),
-    });
-
-    if (!postRes.ok) {
-      throw new Error(`EduPage timetable endpoint responded with status ${postRes.status}`);
-    }
-
-    const json: unknown = await postRes.json();
-    if (!isTimetableResponse(json)) {
-      throw new Error('EduPage response did not contain expected dbiAccessorRes.tables');
-    }
+    const json = await fetchEduPageTimetable(BASE_URL, TIMETABLE_NUM);
 
     // Success! Update memory and disk cache
     memoryCache = {

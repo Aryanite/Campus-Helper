@@ -22,6 +22,7 @@ export interface TimetableMetadata {
   lastUpdated: string;
   fetchedAt: number;
   isFallback: boolean;
+  timeZone?: string;
 }
 
 export interface Day {

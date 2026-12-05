@@ -1,7 +1,7 @@
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -11,18 +11,21 @@ const fixture = JSON.parse(readFileSync(new URL('../data/live-cache.json', impor
 const out = mkdtempSync(join(tmpdir(), 'free-period-tests-'));
 let getCampusSchedule, getClassAgenda, getDailyClasses, getAvailability, getCurrentAvailability;
 let getClassTimetable, getBootstrapData, parse, data, schedule;
+let suggestPdfRows, parseReviewedRows, makePdfTimetable, parseEduPageLink, fetchEduPageTimetable, projectPublicTimetable;
 
 before(() => {
   const compiler = join(dirname(require.resolve('typescript/package.json')), 'bin', 'tsc');
   execFileSync(process.execPath, [
-    compiler, '--ignoreConfig', '--module', 'commonjs', '--target', 'es2022', '--skipLibCheck', '--strict', '--esModuleInterop', '--types', 'node',
-    '--outDir', out, 'src/lib/availability-engine.ts', 'src/lib/class-agenda.ts', 'src/lib/timetable-service.ts',
+    compiler, '--ignoreConfig', '--module', 'commonjs', '--target', 'es2023', '--skipLibCheck', '--strict', '--esModuleInterop', '--types', 'node',
+    '--outDir', out, 'src/lib/availability-engine.ts', 'src/lib/class-agenda.ts', 'src/lib/timetable-service.ts', 'src/lib/pdf-timetable.ts',
   ], { stdio: 'inherit' });
 
   ({ getCampusSchedule } = require(join(out, 'campus-clock.js')));
   ({ getClassAgenda, getDailyClasses } = require(join(out, 'class-agenda.js')));
   ({ getAvailability, getCurrentAvailability, getClassTimetable, getBootstrapData } = require(join(out, 'availability-engine.js')));
   ({ parseEduPageResponse: parse } = require(join(out, 'edupage-parser.js')));
+  ({ suggestPdfRows, parseReviewedRows, makePdfTimetable } = require(join(out, 'pdf-timetable.js')));
+  ({ parseEduPageLink, fetchEduPageTimetable, projectPublicTimetable } = require(join(out, 'edupage-fetch.js')));
   data = parse(fixture, true, Date.parse('2026-12-04T15:00:00Z'));
   schedule = getClassTimetable(data, data.classes.find((item) => item.name === '2CSE13').id);
 });
@@ -145,6 +148,8 @@ test('failed live refresh keeps the last good timetable and updates its saved st
   const previousDirectory = process.cwd();
   process.chdir(out);
   try {
+    mkdirSync(join(out, 'data'), { recursive: true });
+    writeFileSync(join(out, 'data', 'fallback-timetable.json'), JSON.stringify(fixture));
     const { getTimetableService } = require(join(out, 'timetable-service.js'));
     const refreshed = await getTimetableService(true);
     assert.equal(refreshed.metadata.isFallback, false);
@@ -166,4 +171,70 @@ test('failed live refresh keeps the last good timetable and updates its saved st
   } finally {
     process.chdir(previousDirectory);
   }
+});
+
+test('public EduPage links preserve the published edition and drop unrelated URL details', () => {
+  const source = parseEduPageLink('https://example-university.edupage.org/timetable/?num=37&year=2026&section=2#view');
+  assert.equal(source.link, 'https://example-university.edupage.org/timetable/?num=37&year=2026');
+  assert.equal(source.edition, '37');
+  assert.throws(() => parseEduPageLink('http://example-university.edupage.org/'), /public HTTPS/);
+  assert.throws(() => parseEduPageLink('https://example.org/timetable/'), /edupage\.org/);
+  assert.throws(() => parseEduPageLink('https://example-university.edupage.org/?num=invalid'), /invalid timetable/);
+});
+
+test('EduPage connects to the public default edition and returns only schedule fields', async (t) => {
+  const requests = [];
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    requests.push({ url, options });
+    if (url.endsWith('/timetable/')) return new Response('Guest', { headers: { 'Set-Cookie': 'guest=test' } });
+    if (url.endsWith('getTTViewerData')) return Response.json({ r: { regular: {
+      default_num: '37', timetables: [{ tt_num: '35', hidden: true }, { tt_num: '37', hidden: false }],
+    } } });
+    return Response.json(fixture);
+  });
+
+  const origin = 'https://example-university.edupage.org';
+  const raw = await fetchEduPageTimetable(origin, undefined, true, 2026);
+  const projected = projectPublicTimetable(raw, 'Example University');
+  assert.equal(JSON.parse(requests[2].options.body).__args[1], '37');
+  assert.ok(requests.every(({ url, options }) => url.startsWith(origin) && options.redirect === 'error'));
+  assert.ok(!projected.r.dbiAccessorRes.tables.some(({ id }) => ['students', 'studentsubjects', 'divisions'].includes(id)));
+  assert.ok(parse(projected).classrooms.length <= parse(fixture).classrooms.length);
+  await assert.rejects(fetchEduPageTimetable(origin, '35', true, 2026), /No matching public/);
+});
+
+test('PDF suggestions support table columns, repeated days, and AM/PM times', () => {
+  const cells = (items) => items.map(([x, text]) => ({ x, text }));
+  const output = suggestPdfRows([
+    cells([[30, 'Day'], [90, 'Time'], [200, 'Subject'], [330, 'Section'], [400, 'Room']]),
+    cells([[30, 'Monday'], [90, '9:00 AM – 10:00 AM'], [200, 'Mathematics'], [330, 'Year 1'], [400, 'B204']]),
+    cells([[90, '1:00 PM – 2:00 PM'], [200, 'Physics'], [330, 'Year 1']]),
+  ]);
+  const parsed = parseReviewedRows(output, 'My section');
+  assert.deepEqual(parsed.map((row) => [row.day, row.start, row.end, row.subject, row.room]), [
+    [0, '09:00', '10:00', 'Mathematics', 'B204'], [0, '13:00', '14:00', 'Physics', ''],
+  ]);
+});
+
+test('PDF suggestions preserve a blank cell in a weekday grid', () => {
+  const output = suggestPdfRows([
+    [{ x: 20, text: 'Day' }, { x: 100, text: '09:00–10:00' }, { x: 200, text: '10:00–11:00' }],
+    [{ x: 20, text: 'Sunday' }, { x: 200, text: 'Science @ Lab 2' }],
+  ]);
+  assert.equal(output, 'Sunday | 10:00 | 11:00 | Science |  | Lab 2 | ');
+});
+
+test('reviewed PDF rows preserve original class spans when other sections overlap', () => {
+  const rows = parseReviewedRows('Monday | 09:00 | 10:00 | Mathematics | A | B204\nMonday | 09:30 | 10:30 | Physics | B | B201', 'My section');
+  const imported = parse(makePdfTimetable('Example University', rows));
+  imported.metadata.timeZone = 'America/Los_Angeles';
+  const active = getCurrentAvailability(imported, at('2026-07-06T16:45:00Z'));
+  assert.equal(active.currentTimeString, '09:45');
+  assert.equal(active.availability.occupiedCount, 2);
+  assert.equal(imported.metadata.institution, 'Example University');
+  const classes = getClassTimetable(imported, imported.classes.find((section) => section.name === 'A').id);
+  const sessions = getDailyClasses(classes, 0);
+  assert.equal(sessions.length, 1);
+  assert.equal(sessions[0].endTime, '10:00');
+  assert.throws(() => parseReviewedRows('Sunday | Invalid | 10:00 | Physics', ''), /Check row 1/);
 });
