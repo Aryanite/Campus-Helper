@@ -10,18 +10,20 @@ interface SettingsDialogProps {
   active: boolean;
   institution: string;
   startAtSource?: boolean;
+  sectionName?: string;
+  onEditPreferences: () => void;
   onApply: (source: ImportedTimetable | null) => void;
   onClose: () => void;
 }
 
-export function SettingsDialog({ source, active, institution, startAtSource = false, onApply, onClose }: SettingsDialogProps) {
+export function SettingsDialog({ source, active, institution, startAtSource = false, sectionName, onEditPreferences, onApply, onClose }: SettingsDialogProps) {
   const dialog = useRef<HTMLDialogElement>(null);
   const returnFocus = useRef<HTMLElement | null>(null);
   const controller = useRef<AbortController | null>(null);
   const title = useRef<HTMLHeadingElement>(null);
-  const sourceButton = useRef<HTMLButtonElement>(null);
   const zoneControl = useRef<HTMLDetailsElement>(null);
   const reviewTitle = useRef<HTMLHeadingElement>(null);
+  const editingPreferences = useRef(false);
   const [showSource, setShowSource] = useState(startAtSource);
   const [mode, setMode] = useState<'edupage' | 'pdf'>(source?.kind ?? 'edupage');
   const [link, setLink] = useState(source?.link ?? '');
@@ -50,8 +52,7 @@ export function SettingsDialog({ source, active, institution, startAtSource = fa
   }, []);
 
   useEffect(() => {
-    if (showSource) title.current?.focus();
-    else sourceButton.current?.focus();
+    title.current?.focus();
   }, [showSource]);
 
   function backToSettings() {
@@ -158,6 +159,10 @@ export function SettingsDialog({ source, active, institution, startAtSource = fa
     <dialog className={showSource ? 'source-dialog' : 'settings-dialog'} ref={dialog} aria-labelledby="settings-title" onClose={() => {
       controller.current?.abort();
       onClose();
+      if (editingPreferences.current) {
+        onEditPreferences();
+        return;
+      }
       requestAnimationFrame(() => (returnFocus.current?.isConnected && !returnFocus.current.closest('[hidden]') ? returnFocus.current
         : document.querySelector<HTMLElement>('.campus-main section[id][tabindex]:not([hidden] section)')
           ?? document.querySelector<HTMLButtonElement>('.settings-trigger'))?.focus({ preventScroll: true }));
@@ -170,11 +175,21 @@ export function SettingsDialog({ source, active, institution, startAtSource = fa
             onClick={() => dialog.current?.close()}>×</button>
         </div>
         {!showSource ? (
-          <button type="button" className="settings-row" ref={sourceButton} onClick={() => setShowSource(true)}
+          <div className="settings-options">
+          <button type="button" className="settings-row" onClick={() => {
+            editingPreferences.current = true;
+            dialog.current?.close();
+          }} aria-labelledby="settings-preferences-label" aria-describedby="settings-preferences-description">
+            <span><strong id="settings-preferences-label">Timetable preferences</strong>
+              <small id="settings-preferences-description">{sectionName ? sectionName + ' · Edit electives and groups' : 'Choose your section, electives, and groups'}</small></span>
+            <span aria-hidden="true">→</span>
+          </button>
+          <button type="button" className="settings-row" onClick={() => setShowSource(true)}
             aria-labelledby="settings-source-label" aria-describedby="settings-institution">
             <span><strong id="settings-source-label">Timetable source</strong><small id="settings-institution">{institution}</small></span>
             <span aria-hidden="true">→</span>
           </button>
+          </div>
         ) : <>
         <button type="button" className="settings-back" onClick={backToSettings}>← Back to settings</button>
         {source && <button type="button" className="use-default" onClick={() => apply(active ? null : source)}>

@@ -8,25 +8,25 @@ interface TimetableSetupProps {
   timetable: ClassTimetableResult | null;
   answers: PreferenceAnswers;
   hadProfile: boolean;
+  welcome: boolean;
   loading: boolean;
   error: boolean;
   onSelectSection: (id: string) => void;
   onAnswer: (id: string, value: string | null) => void;
   onRetry: () => void;
   onSave: (profile: StudentProfile) => void;
-  onSkip: () => void;
-  onClose: (dismissed: boolean) => void;
+  onRemove: () => void;
+  onClose: () => void;
 }
 
 export function TimetableSetup({
-  classes, section, timetable, answers, hadProfile, loading, error,
-  onSelectSection, onAnswer, onRetry, onSave, onSkip, onClose,
+  classes, section, timetable, answers, hadProfile, welcome, loading, error,
+  onSelectSection, onAnswer, onRetry, onSave, onRemove, onClose,
 }: TimetableSetupProps) {
   const dialog = useRef<HTMLDialogElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const content = useRef<HTMLDivElement>(null);
   const opener = useRef<HTMLElement | null>(null);
-  const finished = useRef(false);
   const [editingPreferences, setEditingPreferences] = useState(hadProfile && Boolean(section));
   const [search, setSearch] = useState('');
   const query = sectionSearchKey(search);
@@ -49,10 +49,13 @@ export function TimetableSetup({
   }, [editingPreferences]);
 
   function close() {
-    onClose(!finished.current);
+    onClose();
     requestAnimationFrame(() => {
-      if (opener.current?.isConnected) opener.current.focus({ preventScroll: true });
-      else document.getElementById('my-timetable')?.focus({ preventScroll: true });
+      if (opener.current?.isConnected && opener.current !== document.body && !opener.current.closest('[hidden]')) {
+        opener.current.focus({ preventScroll: true });
+      } else {
+        document.getElementById('workspace-main')?.focus({ preventScroll: true });
+      }
     });
   }
 
@@ -69,7 +72,6 @@ export function TimetableSetup({
       const value = answers[id];
       return value === null || options.some((option) => option.value === value) ? [[id, value] as const] : [];
     });
-    finished.current = true;
     onSave({ section: section.name, answers: Object.fromEntries(valid) });
     dialog.current?.close();
   }
@@ -80,7 +82,8 @@ export function TimetableSetup({
         <header className="setup-sheet-heading">
           <div>
             <h2 id="setup-title" ref={heading} tabIndex={-1}>{editingPreferences ? 'Your timetable choices' : 'Choose your section'}</h2>
-            <p>{editingPreferences ? section?.name : 'Start with the section listed by your university.'}</p>
+            <p>{editingPreferences ? section?.name : welcome ? 'See your current class and room. You can edit your choices in Settings.'
+              : 'Start with the section listed by your university.'}</p>
           </div>
           <button className="close-button setup-dismiss" type="button" aria-label="Close timetable setup" onClick={() => dialog.current?.close()}>×</button>
         </header>
@@ -142,8 +145,7 @@ export function TimetableSetup({
               <summary>Remove saved setup</summary>
               <p>This clears your saved section, electives, and groups from this browser.</p>
               <button type="button" onClick={() => {
-                finished.current = true;
-                onSkip();
+                onRemove();
                 dialog.current?.close();
               }}>Remove from this browser</button>
             </details>
@@ -156,7 +158,7 @@ export function TimetableSetup({
         <footer className="setup-sheet-actions">
           {editingPreferences
             ? <button className="setup-secondary" type="button" onClick={() => setEditingPreferences(false)}>Change section</button>
-            : <button className="setup-secondary" type="button" onClick={() => dialog.current?.close()}>Cancel</button>}
+            : <button className="setup-secondary" type="button" onClick={() => dialog.current?.close()}>{welcome ? 'Set up later' : 'Cancel'}</button>}
           {editingPreferences && error ? <button className="source-apply" type="button" onClick={onRetry}>Try again</button>
             : <button className="source-apply" type="submit" disabled={editingPreferences ? loading || !timetable : !canContinue}>
               {editingPreferences ? 'Save timetable' : 'Continue'}

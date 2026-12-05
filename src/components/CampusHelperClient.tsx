@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { getCampusSchedule, isTimeZone } from '@/lib/campus-clock';
 import { getAvailability, getBootstrapData, getClassTimetable, serializeAvailability } from '@/lib/availability-engine';
 import { getCurrentClasses } from '@/lib/class-agenda';
@@ -12,6 +12,7 @@ import { CommandHeader, type CampusView, type ViewLink } from '@/components/Comm
 import { DEFAULT_ROOM_FILTERS, FilterBar } from '@/components/FilterBar';
 import { BatchSchedule, TimetableGlance } from '@/components/BatchSchedule';
 import { NearbyRoom } from '@/components/NearbyRoom';
+import { MobileCampusCard } from '@/components/MobileCampusCard';
 import { LegalModal } from '@/components/LegalModal';
 import { SettingsDialog } from '@/components/SettingsDialog';
 import { TimetableSetup } from '@/components/TimetableSetup';
@@ -19,6 +20,7 @@ import { TimetableSetup } from '@/components/TimetableSetup';
 type Resource<T> = { data: T | null; error: boolean; loading: boolean; retry: () => void };
 const REFRESH_MS = 5 * 60_000;
 const DEFAULT_SOURCE_KEY = 'freeperiod_use_iilm';
+const SETUP_SEEN_KEY = 'freeperiod_setup_seen';
 const EMPTY_PROFILE: StudentProfile = { section: '', answers: {} };
 
 function roomsUrl(day: number, period: number) {
@@ -57,6 +59,7 @@ function useResource<T>(url: string | null, version: string, seed: T | null = nu
 
 export function CampusHelperClient({ initialData }: { initialData: BootstrapData }) {
   const [source, setSource] = useState<ImportedTimetable | null>(null);
+  const [sourceRestored, setSourceRestored] = useState(false);
   const [savedSource, setSavedSource] = useState<ImportedTimetable | null>(null);
   const [settingsOpen, setSettingsOpen] = useState<'settings' | 'source' | null>(null);
   const [requestedView, setRequestedView] = useState<CampusView>('room-finder');
@@ -94,6 +97,8 @@ export function CampusHelperClient({ initialData }: { initialData: BootstrapData
       }
     } catch {
       // The university default is available if the saved source cannot be restored.
+    } finally {
+      setSourceRestored(true);
     }
   }, []);
 
@@ -153,6 +158,7 @@ export function CampusHelperClient({ initialData }: { initialData: BootstrapData
 
   function applySource(next: ImportedTimetable | null) {
     setSource(next);
+    setSettingsOpen(null);
     setSourceChanged((count) => count + 1);
     if (next) setSavedSource(next);
     setExternalStale(false);
@@ -178,7 +184,12 @@ export function CampusHelperClient({ initialData }: { initialData: BootstrapData
       {sourceMessage && <p className="page-width source-notice" role="status">{sourceMessage}</p>}
       <Workspace key={sourceKey} initialData={personal?.snapshot ?? initialData} personal={personal?.timetable ?? null}
         sourceKey={sourceKey} showRooms={showRooms} sourceLabel={personal && source?.kind === 'pdf' ? 'PDF timetable' : 'EduPage timetable'}
-        externalStale={externalStale} view={view} onNavigate={navigate} onOpenSource={() => setSettingsOpen('source')} />
+        externalStale={externalStale} view={view} onNavigate={navigate} onOpenSource={() => setSettingsOpen('source')}
+        sourceRestored={sourceRestored} renderSettings={(sectionName, onEditPreferences) => settingsOpen && (
+          <SettingsDialog source={savedSource} active={Boolean(personal)} onApply={applySource}
+            institution={personal?.timetable.metadata.institution ?? 'IILM University'} startAtSource={settingsOpen === 'source'}
+            sectionName={sectionName} onEditPreferences={onEditPreferences} onClose={() => setSettingsOpen(null)} />
+        )} />
       <footer className="page-width app-footer">
         <span>{personal?.timetable.metadata.institution ?? 'IILM University · School of Computer Science & Engineering'}</span>
         <div>
@@ -187,9 +198,6 @@ export function CampusHelperClient({ initialData }: { initialData: BootstrapData
         </div>
       </footer>
       <LegalModal type={legal} onClose={() => setLegal(null)} />
-      {settingsOpen && <SettingsDialog source={savedSource} active={Boolean(personal)} onApply={applySource}
-        institution={personal?.timetable.metadata.institution ?? 'IILM University'} startAtSource={settingsOpen === 'source'}
-        onClose={() => setSettingsOpen(null)} />}
     </>
   );
 }
@@ -204,13 +212,16 @@ interface WorkspaceProps {
   view: CampusView;
   onNavigate: ViewLink;
   onOpenSource: () => void;
+  sourceRestored: boolean;
+  renderSettings: (sectionName: string | undefined, onEditPreferences: () => void) => ReactNode;
 }
 
-function Workspace({ initialData, personal, sourceKey, showRooms, sourceLabel, externalStale, view, onNavigate, onOpenSource }: WorkspaceProps) {
+function Workspace({ initialData, personal, sourceKey, showRooms, sourceLabel, externalStale, view, onNavigate, onOpenSource,
+  sourceRestored, renderSettings }: WorkspaceProps) {
   const [snapshot, setSnapshot] = useState(initialData);
   const [now, setNow] = useState(initialData.serverTime);
   const [profile, setProfile] = useState<StudentProfile>(EMPTY_PROFILE);
-  const [setupOpen, setSetupOpen] = useState(false);
+  const [setupMode, setSetupMode] = useState<'welcome' | 'edit' | null>(null);
   const [draftSectionId, setDraftSectionId] = useState('');
   const [draftAnswers, setDraftAnswers] = useState<PreferenceAnswers>({});
   const profileRestored = useRef(false);
@@ -221,14 +232,17 @@ function Workspace({ initialData, personal, sourceKey, showRooms, sourceLabel, e
   const profileKey = 'freeperiod_student:' + sourceKey;
   const isPersonal = Boolean(personal);
   const onlySection = isPersonal && initialData.classes.length === 1 ? initialData.classes[0].name : '';
+  const hasSections = initialData.classes.length > 0;
 
   useEffect(() => {
-    if (profileRestored.current) return;
+    if (!sourceRestored || profileRestored.current) return;
     profileRestored.current = true;
     let saved: StudentProfile | null = null;
     let legacySection = '';
+    let setupSeen = false;
     try {
       legacySection = localStorage.getItem(sectionKey) ?? '';
+      setupSeen = localStorage.getItem(SETUP_SEEN_KEY) === '1';
       const stored = localStorage.getItem(profileKey);
       if (stored) {
         const parsed: StudentProfile = JSON.parse(stored);
@@ -239,7 +253,8 @@ function Workspace({ initialData, personal, sourceKey, showRooms, sourceLabel, e
     }
     const startingProfile = saved ?? { section: legacySection || onlySection, answers: {} };
     setProfile(startingProfile);
-  }, [onlySection, profileKey, sectionKey]);
+    if (!isPersonal && hasSections && !setupSeen && !saved && !startingProfile.section) setSetupMode('welcome');
+  }, [hasSections, isPersonal, onlySection, profileKey, sectionKey, sourceRestored]);
 
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout>;
@@ -317,7 +332,7 @@ function Workspace({ initialData, personal, sourceKey, showRooms, sourceLabel, e
   const draftSection = classes.find((item) => item.id === draftSectionId);
   const localDraft = useMemo(() => personal && draftSection ? getClassTimetable(personal, draftSection.id) : null, [personal, draftSection]);
   const draftResource = useResource<ClassTimetableResult>(
-    !personal && setupOpen && draftSection ? '/api/class-timetable?classId=' + encodeURIComponent(draftSection.id) : null,
+    !personal && setupMode && draftSection ? '/api/class-timetable?classId=' + encodeURIComponent(draftSection.id) : null,
     version, localDraft ?? (draftSection && draftSection.id === section?.id ? classResource.data : null),
   );
   const currentClasses = personalSchedule ? getCurrentClasses(personalSchedule, campus) : [];
@@ -334,10 +349,18 @@ function Workspace({ initialData, personal, sourceKey, showRooms, sourceLabel, e
   function openSetup() {
     setDraftSectionId(section?.id ?? '');
     setDraftAnswers(profile.answers);
-    setSetupOpen(true);
+    setSetupMode('edit');
+  }
+
+  function closeSetup() {
+    if (setupMode === 'welcome') {
+      try { localStorage.setItem(SETUP_SEEN_KEY, '1'); } catch { /* The setup can still close. */ }
+    }
+    setSetupMode(null);
   }
 
   return (
+    <>
       <main className="page-width campus-main" id="workspace-main" tabIndex={-1}>
         <p className="campus-context">
           <span>{personal ? metadata.institution : 'IILM University · Greater Noida'}</span>
@@ -368,6 +391,10 @@ function Workspace({ initialData, personal, sourceKey, showRooms, sourceLabel, e
             refreshFailed={refreshFailed || externalStale}
             sourceLabel={sourceLabel}
             filters={roomFilters} onChangeFilters={setRoomFilters}
+            campusCard={<MobileCampusCard campus={campus} periods={periods} now={now} timeZone={metadata.timeZone}
+              sectionName={section?.name} schedule={personalSchedule} incomplete={unselected} classError={classResource.error}
+              onRetry={classResource.retry} onOpenSetup={openSetup} canSetUp={classes.length > 0}
+              savedSource={metadata.isFallback || refreshFailed || externalStale} />}
             upcoming={Boolean(campus.nextSlot)}
             recommendation={viewingCurrent && roomResource.data && currentClasses.length > 0 && <NearbyRoom
               key={`${section?.id}:${campus.clock.date}:${campus.activePeriod?.number}`}
@@ -385,7 +412,8 @@ function Workspace({ initialData, personal, sourceKey, showRooms, sourceLabel, e
           </aside>
           </div>
         </div>}
-        {setupOpen && <TimetableSetup classes={classes} section={draftSection} timetable={draftResource.data}
+        {setupMode && <TimetableSetup classes={classes} section={draftSection} timetable={draftResource.data}
+          welcome={setupMode === 'welcome'}
           answers={draftAnswers} hadProfile={Boolean(profile.section)} loading={draftResource.loading}
           error={draftResource.error} onRetry={draftResource.retry}
           onSelectSection={(id) => {
@@ -394,7 +422,9 @@ function Workspace({ initialData, personal, sourceKey, showRooms, sourceLabel, e
           }}
           onAnswer={(id, value) => setDraftAnswers((previous) => ({ ...previous, [id]: value }))}
           onSave={saveProfile}
-          onSkip={() => saveProfile(EMPTY_PROFILE)} onClose={() => setSetupOpen(false)} />}
+          onRemove={() => saveProfile(EMPTY_PROFILE)} onClose={closeSetup} />}
       </main>
+      {renderSettings(section?.name, openSetup)}
+    </>
   );
 }

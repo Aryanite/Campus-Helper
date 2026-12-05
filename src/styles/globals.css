@@ -110,6 +110,7 @@ dialog::backdrop { background: #112c24ac; }
 .settings-dialog { width: min(100% - 32px, 420px); }
 .settings-row { display: flex; width: 100%; min-height: 56px; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 4px; background: var(--surface); text-align: left; }
 .settings-row:hover { border-color: var(--green); }
+.settings-options { display: grid; gap: 8px; }
 .settings-row small { display: block; color: var(--muted); overflow-wrap: anywhere; }
 .settings-back { display: block; min-height: 48px; padding: 0; background: transparent; border: 0; color: var(--green); font-weight: 650; }
 .settings-back:hover { text-decoration: underline; }

@@ -23,6 +23,7 @@ interface FilterBarProps {
   filters: RoomFilters;
   onChangeFilters: (filters: RoomFilters) => void;
   recommendation?: ReactNode;
+  campusCard: ReactNode;
 }
 
 export type RoomFilters = { search: string; building: string; mode: 'free' | 'all' };
@@ -37,7 +38,7 @@ function normalize(value: string) {
 
 export function FilterBar({
   days, periods, day, period, onSelect, following, onFollow, viewingCurrent, followLabel, upcoming,
-  availability, loading, error, onRetry, savedSource, refreshFailed, sourceLabel, filters, onChangeFilters, recommendation,
+  availability, loading, error, onRetry, savedSource, refreshFailed, sourceLabel, filters, onChangeFilters, recommendation, campusCard,
 }: FilterBarProps) {
   const [optionsOpen, setOptionsOpen] = useState(false);
   const searchInput = useRef<HTMLInputElement>(null);
@@ -71,6 +72,7 @@ export function FilterBar({
     <section id="room-finder" className="room-finder" aria-labelledby="rooms-title" tabIndex={-1}>
       <div className="finder-heading">
         <h1 id="rooms-title">Find a room</h1>
+        {campusCard}
         <div className="finder-time">
           <p className="finder-scope" ref={slotSummary} tabIndex={-1}>
             <strong data-live={following && viewingCurrent}>{scope}</strong>

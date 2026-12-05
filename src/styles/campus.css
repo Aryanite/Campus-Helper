@@ -52,6 +52,31 @@ html { scroll-padding-bottom: calc(var(--bottom-nav-height) + 16px); }
   margin-bottom: 7px;
 }
 .campus-time { font-variant-numeric: tabular-nums; }
+.mobile-campus-card {
+  display: grid;
+  gap: 8px;
+  margin-top: 12px;
+  padding: 12px 14px;
+  border-radius: 9px;
+  background: var(--forest);
+  color: var(--surface);
+  overflow-wrap: anywhere;
+}
+.mobile-campus-clock { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 2px 10px; }
+.mobile-campus-clock time { font: 700 2rem/1.05 var(--mono); letter-spacing: -.07em; }
+.mobile-campus-clock small { color: var(--gold); font-size: .75rem; letter-spacing: 0; }
+.mobile-campus-clock > span, .mobile-campus-card p, .mobile-campus-classes span,
+.mobile-campus-classes small, .mobile-campus-saved { color: #dce8df; font-size: .8125rem; }
+.mobile-campus-card h2 { font-size: 1rem; }
+.mobile-period-track { display: flex; gap: 4px; }
+.mobile-period-track span { flex: 1; border-top: 2px solid #94ab9b; color: #dce8df; padding-top: 2px; font-size: .75rem; }
+.mobile-period-track [data-current="true"] { border-color: var(--gold); color: var(--gold); font-weight: 750; }
+.mobile-campus-classes { border-top: 1px solid #789387; padding-top: 8px; }
+.mobile-campus-classes h3 { color: var(--gold); font-size: .8125rem; }
+.mobile-campus-classes h3:not(:first-child) { margin-top: 6px; }
+.mobile-campus-classes li { display: grid; gap: 2px; margin-block: 3px 6px; }
+.mobile-campus-classes button { min-height: 44px; padding-inline: 0; border: 0; background: transparent; color: var(--surface); text-decoration: underline; text-underline-offset: 3px; font-weight: 700; }
+.mobile-campus-card :focus-visible { outline-color: var(--gold); }
 .rooms-companion { display: none; }
 .nearby-room {
   display: grid;
@@ -121,6 +146,7 @@ html { scroll-padding-bottom: calc(var(--bottom-nav-height) + 16px); }
 .app-footer { padding-bottom: calc(var(--bottom-nav-height) + 10px); margin-top: 30px; }
 
 @media (min-width: 740px) {
+  .mobile-campus-card { display: none; }
   html { scroll-padding-bottom: 16px; }
   .page-width { width: min(1200px, calc(100% - 64px)); }
   .header-inner { min-height: 62px; gap: 18px; }
