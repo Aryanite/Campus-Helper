@@ -7,6 +7,9 @@ node_modules/
 .next/
 out/
 
+# Runtime timetable cache
+/data/.edupage-cache.json*
+
 # Environment local overrides (never commit secrets)
 .env*.local
 .env.production

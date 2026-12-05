@@ -5,7 +5,7 @@ export const TERMS_OF_SERVICE = {
     {
       heading: '1. Purpose & Service Scope',
       content:
-        'CampusHelper is an open-access utility built for students, faculty, and academic staff of IILM University. The service provides real-time timetable exploration, room occupancy verification, and academic scheduling assistance to optimize physical classroom usage.',
+        'Free Period is an open-access utility built for students, faculty, and academic staff of IILM University. The service shows classes and room bookings from the published timetable.',
     },
     {
       heading: '2. Data Source & Timetable Accuracy',
@@ -20,7 +20,7 @@ export const TERMS_OF_SERVICE = {
     {
       heading: '4. Disclaimer of Warranty',
       content:
-        'CampusHelper is provided "as is" without warranty of uninterrupted availability. The maintainers assume no liability for unannounced classroom reallocation, exam schedule adjustments, or temporary network latency affecting live sync.',
+        'Free Period is provided "as is" without warranty of uninterrupted availability. The maintainers assume no liability for unannounced classroom reallocation, exam schedule adjustments, or temporary network latency affecting live sync.',
     },
   ],
 };

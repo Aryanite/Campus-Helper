@@ -1,408 +1,169 @@
 'use client';
 
-import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
-import {
-  Day,
-  Period,
-  SchoolClass,
-  TimetableMetadata,
-  TimetableDiagnostics,
-  CurrentStatusResult,
-  ClassTimetableResult,
-  ApiResponseFreeRooms,
-  BootstrapData,
-} from '@/lib/types';
+import { useEffect, useState } from 'react';
+import { getCampusSchedule } from '@/lib/campus-clock';
+import type { ApiResponseFreeRooms, BootstrapData, ClassTimetableResult } from '@/lib/types';
 import { CommandHeader } from '@/components/CommandHeader';
 import { LivePulseStrip } from '@/components/LivePulseStrip';
 import { FilterBar } from '@/components/FilterBar';
-import { RoomRow, RoomRowData } from '@/components/RoomRow';
-import { SkeletonLoader } from '@/components/SkeletonLoader';
 import { BatchSchedule } from '@/components/BatchSchedule';
 import { LegalModal } from '@/components/LegalModal';
 
-interface CampusHelperClientProps {
-  initialData: BootstrapData;
+type Resource<T> = { data: T | null; error: boolean; loading: boolean; retry: () => void };
+const REFRESH_MS = 5 * 60_000;
+
+function useResource<T>(url: string | null, version: string, seed: T | null = null): Resource<T> {
+  const [attempt, setAttempt] = useState(0);
+  const [result, setResult] = useState<{ key: string; data: T | null; error: boolean } | null>(null);
+  const key = [url, version, attempt].join('|');
+
+  useEffect(() => {
+    if (!url || seed) return;
+    const requestUrl = url;
+    const controller = new AbortController();
+    async function load() {
+      try {
+        const response = await fetch(requestUrl, { signal: controller.signal, cache: 'no-store' });
+        if (!response.ok) throw new Error('Timetable request failed.');
+        const data: T = await response.json();
+        if (!data) throw new Error('Timetable response is empty.');
+        if (!controller.signal.aborted) setResult({ key, data, error: false });
+      } catch {
+        if (!controller.signal.aborted) setResult({ key, data: null, error: true });
+      }
+    }
+    void load();
+    return () => controller.abort();
+  }, [url, key, seed]);
+
+  const matching = result?.key === key ? result : null;
+  const data = seed ?? matching?.data ?? null;
+  const error = !seed && Boolean(matching?.error);
+  return { data, error, loading: Boolean(url && !data && !error), retry: () => setAttempt((value) => value + 1) };
 }
 
-export function CampusHelperClient({ initialData }: CampusHelperClientProps) {
-  const [activeTab, setActiveTab] = useState<'rooms' | 'schedule'>('rooms');
+export function CampusHelperClient({ initialData }: { initialData: BootstrapData }) {
+  const [snapshot, setSnapshot] = useState(initialData);
+  const [now, setNow] = useState(initialData.serverTime);
+  const [savedSection, setSavedSection] = useState('');
+  const [roomSelection, setRoomSelection] = useState<{ day: number; period: number } | null>(null);
+  const [legal, setLegal] = useState<'terms' | 'privacy' | null>(null);
+  const [refreshFailed, setRefreshFailed] = useState(false);
 
-  // Timetable core metadata initialized synchronously from SSR initialData
-  const [days, setDays] = useState<Day[]>(initialData.days);
-  const [periods, setPeriods] = useState<Period[]>(initialData.periods);
-  const [classes, setClasses] = useState<SchoolClass[]>(initialData.classes);
-  const [metadata, setMetadata] = useState<TimetableMetadata | null>(initialData.metadata);
-  const [diagnostics, setDiagnostics] = useState<TimetableDiagnostics | null>(initialData.diagnostics);
-
-  // Selected filters initialized directly from server detection
-  const [selectedDayIndex, setSelectedDayIndex] = useState<number>(initialData.initialDayIndex);
-  const [selectedPeriodNum, setSelectedPeriodNum] = useState<number>(initialData.initialPeriodNum);
-  const [searchQuery, setSearchQuery] = useState<string>('');
-  const [viewMode, setViewMode] = useState<'free' | 'all'>('free');
-
-  // Preferred Batch State
-  const [preferredBatchId, setPreferredBatchId] = useState<string>(initialData.initialBatchId);
-
-  // Live status
-  const [currentStatus, setCurrentStatus] = useState<CurrentStatusResult | null>(initialData.currentStatus);
-
-  // Room query data (already available on first load - zero skeleton delay)
-  const [availability, setAvailability] = useState<ApiResponseFreeRooms | null>(initialData.initialAvailability);
-  const [loadingRooms, setLoadingRooms] = useState<boolean>(false);
-
-  // Batch timetable query data
-  const [classTimetable, setClassTimetable] = useState<ClassTimetableResult | null>(initialData.initialClassTimetable);
-  const [loadingBatchSchedule, setLoadingBatchSchedule] = useState<boolean>(false);
-
-  // Sync state
-  const [isRefreshing, setIsRefreshing] = useState<boolean>(false);
-
-  // Legal Modal
-  const [legalModalType, setLegalModalType] = useState<'terms' | 'privacy' | null>(null);
-
-  // In-memory client caches for instant tab/filter switching without round-trips
-  const roomCacheRef = useRef<Map<string, ApiResponseFreeRooms>>(new Map());
-  const batchScheduleCacheRef = useRef<Map<string, ClassTimetableResult>>(new Map());
-
-  // Prime client memory cache with initial server data
   useEffect(() => {
-    if (initialData.initialAvailability) {
-      const initialKey = `${initialData.initialDayIndex}:${initialData.initialPeriodNum}`;
-      roomCacheRef.current.set(initialKey, initialData.initialAvailability);
-    }
-    if (initialData.initialClassTimetable && initialData.initialBatchId) {
-      batchScheduleCacheRef.current.set(initialData.initialBatchId, initialData.initialClassTimetable);
-    }
-  }, [initialData]);
-
-  // Restore saved batch from localStorage on client mount if present
-  useEffect(() => {
-    if (typeof window === 'undefined') return;
     try {
-      const savedBatch = localStorage.getItem('campushelper_batch');
-      if (savedBatch && savedBatch !== preferredBatchId) {
-        const match = classes.find((c) => c.id === savedBatch);
-        if (match) {
-          setPreferredBatchId(match.id);
-        }
-      }
+      const value = localStorage.getItem('campushelper_batch');
+      if (value) setSavedSection(value);
     } catch {
-      // Ignore localStorage access errors
-    }
-  }, [classes]);
-
-  // Fast Room Availability Fetch with in-memory cache
-  const fetchAvailability = useCallback(async (dayIdx: number, periodNum: number) => {
-    const cacheKey = `${dayIdx}:${periodNum}`;
-    const cached = roomCacheRef.current.get(cacheKey);
-
-    if (cached) {
-      // Instant transition from memory
-      setAvailability(cached);
-      setLoadingRooms(false);
-      return;
+      // The timetable still works when storage is unavailable.
     }
 
-    setLoadingRooms(true);
-    try {
-      const url = `/api/free-rooms?day=${dayIdx}&period=${periodNum}`;
-      const res = await fetch(url);
-      const data = await res.json();
-      roomCacheRef.current.set(cacheKey, data);
-      setAvailability(data);
-      if (data.metadata) setMetadata(data.metadata);
-    } catch (err) {
-      console.error('Failed loading room availability:', err);
-    } finally {
-      setLoadingRooms(false);
-    }
-  }, []);
+    let timer: ReturnType<typeof setTimeout>;
+    let lastAttempt = Date.now();
+    let refresh: AbortController | null = null;
+    let clockAnchor = { serverTime: initialData.serverTime, browserTime: performance.now() };
+    let refreshInterval = initialData.metadata.isFallback ? 60_000 : REFRESH_MS;
 
-  // Fetch rooms only when filter changes away from initial cache
-  const isFirstMount = useRef(true);
-  useEffect(() => {
-    if (isFirstMount.current) {
-      isFirstMount.current = false;
-      return;
-    }
-    fetchAvailability(selectedDayIndex, selectedPeriodNum);
-  }, [selectedDayIndex, selectedPeriodNum, fetchAvailability]);
-
-  // Fetch Batch Schedule with in-memory cache
-  useEffect(() => {
-    if (!preferredBatchId) return;
-
-    const cached = batchScheduleCacheRef.current.get(preferredBatchId);
-    if (cached) {
-      setClassTimetable(cached);
-      setLoadingBatchSchedule(false);
-      return;
-    }
-
-    let isMounted = true;
-    async function loadBatchSchedule() {
-      setLoadingBatchSchedule(true);
+    async function refreshSnapshot() {
+      if (refresh || Date.now() - lastAttempt < refreshInterval) return;
+      lastAttempt = Date.now();
+      const controller = new AbortController();
+      refresh = controller;
       try {
-        const res = await fetch(`/api/class-timetable?classId=${encodeURIComponent(preferredBatchId)}`);
-        const data = await res.json();
-        if (isMounted) {
-          batchScheduleCacheRef.current.set(preferredBatchId, data);
-          setClassTimetable(data);
+        const response = await fetch('/api/bootstrap?batchId=', { cache: 'no-store', signal: controller.signal });
+        if (!response.ok) throw new Error('Timetable refresh failed.');
+        const next: BootstrapData = await response.json();
+        if (!controller.signal.aborted) {
+          clockAnchor = { serverTime: next.serverTime, browserTime: performance.now() };
+          refreshInterval = next.metadata.isFallback ? 60_000 : REFRESH_MS;
+          setSnapshot(next);
+          setRefreshFailed(false);
+          tick();
         }
-      } catch (err) {
-        console.error('Failed loading batch timetable:', err);
-      } finally {
-        if (isMounted) setLoadingBatchSchedule(false);
-      }
-    }
-
-    loadBatchSchedule();
-    return () => {
-      isMounted = false;
-    };
-  }, [preferredBatchId]);
-
-  // Handle setting preferred batch with localStorage persistence
-  const handleSelectBatch = (id: string) => {
-    setPreferredBatchId(id);
-    if (typeof window !== 'undefined') {
-      try {
-        localStorage.setItem('campushelper_batch', id);
       } catch {
-        // Ignore localStorage quota errors
+        if (!controller.signal.aborted) setRefreshFailed(true);
+      } finally {
+        refresh = null;
       }
     }
-  };
 
-  // Jump to Current Live Period
-  const handleJumpToNow = () => {
-    if (currentStatus?.hasActivePeriod && currentStatus.currentDay && currentStatus.currentPeriod) {
-      setSelectedDayIndex(currentStatus.currentDay.index);
-      setSelectedPeriodNum(currentStatus.currentPeriod.number);
-      setViewMode('free');
-      setActiveTab('rooms');
+    function tick() {
+      clearTimeout(timer);
+      const time = clockAnchor.serverTime + performance.now() - clockAnchor.browserTime;
+      setNow(time);
+      if (!document.hidden) void refreshSnapshot();
+      timer = setTimeout(tick, 60_000 - (time % 60_000) + 20);
     }
-  };
+    tick();
+    document.addEventListener('visibilitychange', tick);
+    window.addEventListener('focus', tick);
+    return () => {
+      clearTimeout(timer);
+      refresh?.abort();
+      document.removeEventListener('visibilitychange', tick);
+      window.removeEventListener('focus', tick);
+    };
+  }, [initialData.serverTime, initialData.metadata.isFallback]);
 
-  // Force Refresh (invalidates caches and synchronizes)
-  const handleRefresh = async () => {
-    setIsRefreshing(true);
-    try {
-      const res = await fetch('/api/refresh', { method: 'POST' });
-      const data = await res.json();
-      if (data.success) {
-        // Clear memory cache so fresh data is loaded
-        roomCacheRef.current.clear();
-        batchScheduleCacheRef.current.clear();
-
-        await fetchAvailability(selectedDayIndex, selectedPeriodNum);
-        const nowRes = await fetch('/api/now').then((r) => r.json());
-        if (nowRes) setCurrentStatus(nowRes);
-        if (data.diagnostics) setDiagnostics(data.diagnostics);
-      }
-    } catch (err) {
-      console.error('Failed refreshing timetable data:', err);
-    } finally {
-      setIsRefreshing(false);
-    }
-  };
-
-  // Filtered Room Results (with search query matching room name, building, subject, teacher, class)
-  const roomRows = useMemo<RoomRowData[]>(() => {
-    if (!availability) return [];
-
-    const query = searchQuery.trim().toLowerCase();
-
-    const freeItems: RoomRowData[] = availability.freeRooms.map((r) => ({
-      id: r.id,
-      name: r.name,
-      short: r.short,
-      building: r.building,
-      isOccupied: false,
-    }));
-
-    const occupiedItems: RoomRowData[] = availability.occupiedRooms.map((r) => ({
-      id: r.id,
-      name: r.name,
-      short: r.short,
-      building: r.building,
-      isOccupied: true,
-      occupant: {
-        subject: r.subject,
-        subjectShort: r.subjectShort,
-        class: r.class,
-        teacher: r.teacher,
-        startPeriod: r.startPeriod,
-        duration: r.duration,
-      },
-    }));
-
-    let combined: RoomRowData[] = [];
-    if (viewMode === 'free') {
-      combined = freeItems;
-    } else {
-      combined = [...freeItems, ...occupiedItems];
-    }
-
-    if (!query) return combined;
-
-    return combined.filter((r) => {
-      const matchName = r.name.toLowerCase().includes(query);
-      const matchSubject = r.occupant?.subject?.toLowerCase().includes(query) || false;
-      const matchTeacher = r.occupant?.teacher?.toLowerCase().includes(query) || false;
-      const matchClass = r.occupant?.class?.toLowerCase().includes(query) || false;
-
-      return matchName || matchSubject || matchTeacher || matchClass;
-    });
-  }, [availability, viewMode, searchQuery]);
-
-  const activeDay = days.find((d) => d.index === selectedDayIndex);
-  const activePeriod = periods.find((p) => p.number === selectedPeriodNum);
-  const activeBatch = classes.find((c) => c.id === preferredBatchId);
-
-  // Selected batch's class at the currently selected day & period
-  const selectedBatchClass = useMemo(() => {
-    if (!classTimetable?.scheduleByDay) return null;
-    const dayClasses = classTimetable.scheduleByDay[selectedDayIndex] || [];
-    return dayClasses.find((item) => item.periodNumber === selectedPeriodNum) || null;
-  }, [classTimetable, selectedDayIndex, selectedPeriodNum]);
-
-  const isViewingLive = Boolean(
-    currentStatus?.hasActivePeriod &&
-    currentStatus.currentDay?.index === selectedDayIndex &&
-    currentStatus.currentPeriod?.number === selectedPeriodNum
+  const { days, periods, classes, metadata } = snapshot;
+  const campus = getCampusSchedule(days, periods, now, metadata.validity);
+  const section = classes.find((item) => item.name === savedSection || item.id === savedSection);
+  const selectedDay = days.find((item) => item.index === roomSelection?.day) ?? campus.roomSlot.day;
+  const selectedPeriod = periods.find((item) => item.number === roomSelection?.period) ?? campus.roomSlot.period;
+  const viewingCurrent = campus.today?.index === selectedDay.index && campus.activePeriod?.number === selectedPeriod.number;
+  const snapshotRooms = selectedDay.index === snapshot.initialDayIndex && selectedPeriod.number === snapshot.initialPeriodNum
+    ? snapshot.initialAvailability
+    : null;
+  const version = [metadata.fetchedAt, metadata.isFallback].join(':');
+  const roomResource = useResource<ApiResponseFreeRooms>(
+    '/api/free-rooms?day=' + selectedDay.index + '&period=' + selectedPeriod.number, version, snapshotRooms,
+  );
+  const classResource = useResource<ClassTimetableResult>(
+    section ? '/api/class-timetable?classId=' + encodeURIComponent(section.id) : null, version,
   );
 
+  function selectSection(name: string) {
+    setSavedSection(name);
+    try {
+      if (name) localStorage.setItem('campushelper_batch', name);
+      else localStorage.removeItem('campushelper_batch');
+    } catch {
+      // Selection works for this visit without storage.
+    }
+  }
+
   return (
-    <div className="app-shell">
-      {/* 1. Top Command Bar */}
-      <CommandHeader
-        institution={metadata?.institution || 'IILM University'}
-        timetableNum="37"
-        classes={classes}
-        selectedBatchId={preferredBatchId}
-        onSelectBatch={handleSelectBatch}
-      />
-
-      {/* 2. Navigation Tabs */}
-      <nav className="tab-bar" role="tablist" aria-label="Campus views">
-        <button
-          id="tab-btn-rooms"
-          className={`tab-btn ${activeTab === 'rooms' ? 'active' : ''}`}
-          onClick={() => setActiveTab('rooms')}
-          role="tab"
-          aria-selected={activeTab === 'rooms'}
-        >
-          Free Classrooms
-        </button>
-        <button
-          id="tab-btn-schedule"
-          className={`tab-btn ${activeTab === 'schedule' ? 'active' : ''}`}
-          onClick={() => setActiveTab('schedule')}
-          role="tab"
-          aria-selected={activeTab === 'schedule'}
-        >
-          Batch Schedule {activeBatch ? `(${activeBatch.name})` : ''}
-        </button>
-      </nav>
-
-      {/* 3. Live Status & Current Batch Class Hero */}
-      <LivePulseStrip
-        currentStatus={currentStatus}
-        selectedDayName={activeDay?.name || 'Today'}
-        selectedPeriod={activePeriod}
-        batchName={activeBatch?.name || '2CSE13'}
-        batchClass={selectedBatchClass}
-        isViewingLive={isViewingLive}
-        onJumpToNow={handleJumpToNow}
-        freeCount={availability?.freeCount}
-      />
-
-      {/* TAB 1: CLASSROOM AVAILABILITY */}
-      {activeTab === 'rooms' && (
-        <main>
-          {/* Controls Bar: Time picker + Search */}
-          <FilterBar
-            days={days}
-            periods={periods}
-            selectedDayIndex={selectedDayIndex}
-            onSelectDay={setSelectedDayIndex}
-            selectedPeriodNum={selectedPeriodNum}
-            onSelectPeriod={setSelectedPeriodNum}
-            currentPeriodNum={currentStatus?.hasActivePeriod ? currentStatus.currentPeriod?.number : undefined}
-            currentDayIndex={currentStatus?.hasActivePeriod ? currentStatus.currentDay?.index : undefined}
-            isLive={Boolean(currentStatus?.hasActivePeriod)}
-            onJumpToNow={handleJumpToNow}
-            searchQuery={searchQuery}
-            onSearchChange={setSearchQuery}
-            viewMode={viewMode}
-            onViewModeChange={setViewMode}
-            freeCount={availability?.freeCount ?? 0}
-            totalCount={availability?.totalClassrooms ?? 0}
-          />
-
-          {/* Room Listings or Skeleton */}
-          {loadingRooms ? (
-            <SkeletonLoader count={8} />
-          ) : roomRows.length > 0 ? (
-            <div className="room-list">
-              {roomRows.map((room) => (
-                <RoomRow key={room.id} room={room} />
-              ))}
-            </div>
-          ) : (
-            <div className="empty-state">
-              No classrooms matched your search criteria.
-              <p>Try clearing your search query or selecting "All" rooms.</p>
-            </div>
-          )}
-        </main>
-      )}
-
-      {/* TAB 2: BATCH SCHEDULE */}
-      {activeTab === 'schedule' && (
-        <main>
-          <div style={{ marginBottom: '14px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <span style={{ fontSize: '13px', color: 'var(--text-secondary)' }}>
-              Weekly Academic Timetable for Section <strong>{activeBatch?.name || 'Selected Batch'}</strong>
-            </span>
-          </div>
-
+    <>
+      <a href="#room-finder" className="skip-link">Skip to room finder</a>
+      <CommandHeader />
+      <main className="page-width">
+        <LivePulseStrip campus={campus} periods={periods} />
+        <div className="workspace">
           <BatchSchedule
-            days={days}
-            batchName={activeBatch?.name || ''}
-            timetable={classTimetable}
-            isLoading={loadingBatchSchedule}
+            campus={campus} days={days} classes={classes} section={section}
+            onSelect={selectSection} schedule={classResource.data} loading={classResource.loading}
+            error={classResource.error} onRetry={classResource.retry} savedSource={metadata.isFallback || refreshFailed}
           />
-        </main>
-      )}
-
-      {/* Footer & Compliance Links */}
-      <footer className="app-footer">
-        <div>
-          <span>CampusHelper · IILM University School of Computer Science & Engineering</span>
+          <FilterBar
+            days={days} periods={periods} day={selectedDay} period={selectedPeriod}
+            onSelect={(day, period) => setRoomSelection({ day, period })}
+            following={!roomSelection} onFollow={() => setRoomSelection(null)}
+            viewingCurrent={viewingCurrent} followLabel={campus.activePeriod ? 'Now' : campus.nextSlot ? 'Next slot' : 'Reset slot'}
+            availability={roomResource.data} loading={roomResource.loading}
+            error={roomResource.error} onRetry={roomResource.retry}
+            savedSource={metadata.isFallback || Boolean(roomResource.data?.metadata.isFallback)}
+            refreshFailed={refreshFailed}
+          />
         </div>
-        <div className="footer-links">
-          <button
-            className="footer-link-btn"
-            onClick={() => setLegalModalType('terms')}
-          >
-            Terms of Service
-          </button>
-          <button
-            className="footer-link-btn"
-            onClick={() => setLegalModalType('privacy')}
-          >
-            Privacy Policy
-          </button>
+      </main>
+      <footer className="page-width app-footer">
+        <span>IILM University · School of Computer Science &amp; Engineering</span>
+        <div>
+          <button type="button" onClick={() => setLegal('terms')}>Terms</button>
+          <button type="button" onClick={() => setLegal('privacy')}>Privacy</button>
         </div>
       </footer>
-
-      {/* Accessible Terms & Privacy Modal */}
-      <LegalModal
-        type={legalModalType}
-        onClose={() => setLegalModalType(null)}
-      />
-    </div>
+      <LegalModal type={legal} onClose={() => setLegal(null)} />
+    </>
   );
 }

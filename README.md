@@ -1,39 +1,15 @@
-# IILM University Free Classroom Finder
+# Free Period
 
-A lightweight, modern, Apple-inspired web application designed for students and faculty of IILM University (School of Computer Science and Engineering, Greater Noida). It queries the official EduPage timetable system and instantly determines which physical classrooms are free or occupied for any chosen day and period, as well as in real time.
+Free Period is a room finder and section timetable for the School of Computer Science and Engineering at IILM University, Greater Noida. It uses the regular timetable published in EduPage.
 
-![Mobile Room Finder](file:///C:/Users/as113/.gemini/antigravity-ide/brain/5c0a9755-c1f8-498d-9a32-bce68995bd8b/mobile_ui_verification_1788379499236.png)
+## What students can do
 
----
-
-## Key Features
-
-1. **Find Free Classrooms**:
-   - One-tap selection of day (Monday through Saturday) and period (Period 1 to 9, 09:00 – 17:15).
-   - Instantly calculates unoccupied physical classrooms.
-   - Filter between "Free Rooms" and "All Rooms" (with occupied lesson details, faculty, and student batches).
-   - Instant search by classroom name (e.g., `EB 204`, `Apple Lab`, `Dell Lab`).
-
-2. **Live "Free Now" Detection**:
-   - Automatically detects current local time and day.
-   - Highlights the ongoing period and offers a 1-tap "Jump to Now" button.
-   - Gracefully indicates out-of-schedule periods during breaks and night hours.
-
-3. **Class Timetable View**:
-   - Select any student class / batch (e.g., `2CSE13`, `3CSE4`, `4CSE-1`) to see their full weekly schedule with subjects, classrooms, and teachers.
-
-4. **Apple-Inspired Mobile Aesthetics**:
-   - Deep OLED black background (`#000000`), frosted glassmorphism, iOS segmented controls, swipeable timeline scrubber, and clean card rows.
-   - Responsive and optimized for phone, tablet, and desktop viewports.
-
-5. **Secure Backend Proxy & Cache**:
-   - No private session cookies (`PHPSESSID`) or tokens exposed to client browsers.
-   - Automatic guest session handshake with EduPage server.
-   - High-performance server in-memory cache with disk fallback resilience.
-   - Instant live sync via `[Refresh]` button.
+- **Find a room** by day, period, or building. The room finder follows the current period by default, previews the next scheduled slot between periods, and keeps a manually chosen slot until you return to **Now** or **Next slot**.
+- **Check your class** by choosing your section. The app saves your choice in the browser and shows current and upcoming classes with their room, group, and teacher. The weekly view combines multi-period classes into one session.
+- **Check the campus clock** in India Standard Time. The app updates while open and uses the published timetable dates for current and next classes.
+- **Keep browsing when EduPage is unavailable.** A saved timetable is labeled in the room finder. A room marked free has no scheduled class for that slot. Access and same-day changes depend on the university.
 
 ---
-
 ## Discovery & Reverse-Engineering of EduPage DBI Structure
 
 The application connects to the official EduPage endpoint:
@@ -115,7 +91,7 @@ Calculates room availability for a given day and period.
 ```
 
 ### 2. `GET /api/now`
-Returns real-time availability based on the current system time and day.
+Returns the active period, room availability, and next scheduled period in campus time. The optional time query accepts epoch milliseconds or ISO date and time with a timezone.
 
 ### 3. `GET /api/class-timetable?classId=<id or name>`
 Returns the complete weekly schedule for a specified class batch (e.g., `2CSE13`).
@@ -131,7 +107,7 @@ Returns comprehensive parser diagnostics, record counts, and data integrity metr
 ## Setup & Running Locally
 
 ### Prerequisites
-* Node.js v18+ (tested on Node.js v20)
+* Node.js 20.9 or later
 * npm
 
 ### Installation
@@ -140,14 +116,14 @@ Returns comprehensive parser diagnostics, record counts, and data integrity metr
 cd "d:/Free Period"
 
 # Install dependencies
-npm install
+npm ci
 
 # Copy environment settings
-cp .env.example .env.local
+cp .env.example .env.local  # Optional overrides for the default EduPage source
 ```
 
 ### Running Tests
-To run all 13 automated test suites:
+Run the timetable fixture checks and the campus clock, class, room, and cache regressions.
 ```bash
 npm test
 ```

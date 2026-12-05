@@ -20,6 +20,7 @@ export interface TimetableMetadata {
   validity: string;
   year: number;
   lastUpdated: string;
+  fetchedAt: number;
   isFallback: boolean;
 }
 
@@ -77,6 +78,12 @@ export interface OccupiedRoomDetail {
   teachers: string[];
   startPeriod: number;
   duration: number;
+  endPeriod: number;
+}
+
+export interface ClassSlot extends OccupiedRoomDetail {
+  classrooms: string[];
+  groups: string[];
 }
 
 export interface OccupiedRoom {
@@ -112,9 +119,12 @@ export interface CurrentStatusResult {
   currentPeriod?: Period;
   currentTimeString?: string;
   availability?: AvailabilityResult;
+  nextDay?: Day;
+  nextPeriod?: Period;
 }
 
 export interface ClassScheduleItem {
+  cardId: string;
   dayIndex: number;
   dayName: string;
   periodNumber: number;
@@ -125,6 +135,10 @@ export interface ClassScheduleItem {
   teachers: string[];
   duration: number;
   startPeriod: number;
+  endPeriod: number;
+  startTime: string;
+  endTime: string;
+  groups: string[];
 }
 
 export interface ClassTimetableResult {
@@ -185,11 +199,13 @@ export interface ApiResponseFreeRooms {
     teacher: string;
     startPeriod?: number;
     duration?: number;
+    details: OccupiedRoomDetail[];
   }[];
   metadata: TimetableMetadata;
 }
 
 export interface BootstrapData {
+  serverTime: number;
   days: Day[];
   periods: Period[];
   classes: SchoolClass[];

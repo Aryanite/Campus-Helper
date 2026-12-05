@@ -1,13 +1,16 @@
-import { ParsedTimetable } from './edupage-parser';
-import {
+import { getCampusSchedule } from './campus-clock';
+import type { ParsedTimetable } from './edupage-parser';
+import type {
+  ApiResponseFreeRooms,
   AvailabilityResult,
+  BootstrapData,
+  ClassScheduleItem,
+  ClassTimetableResult,
   CurrentStatusResult,
+  Day,
   FreeRoom,
   OccupiedRoom,
   Period,
-  Day,
-  ClassTimetableResult,
-  ClassScheduleItem,
 } from './types';
 
 export interface AvailabilityOptions {
@@ -17,196 +20,136 @@ export interface AvailabilityOptions {
   buildingFilter?: string;
 }
 
-export function getAvailability(
-  timetable: ParsedTimetable,
-  options: AvailabilityOptions
-): AvailabilityResult {
+export function getAvailability(timetable: ParsedTimetable, options: AvailabilityOptions): AvailabilityResult {
   const { dayIndex, periodNumber, searchQuery, buildingFilter } = options;
-
-  const day = timetable.days.find((d) => d.index === dayIndex) || timetable.days[0];
-  const period = timetable.periods.find((p) => p.number === periodNumber) || timetable.periods[0];
+  const day = timetable.days.find((item) => item.index === dayIndex);
+  const period = timetable.periods.find((item) => item.number === periodNumber);
+  if (!day || !period) throw new RangeError('Unknown timetable day or period.');
 
   const freeRooms: FreeRoom[] = [];
   const occupiedRooms: OccupiedRoom[] = [];
-
-  const query = searchQuery ? searchQuery.trim().toLowerCase() : '';
+  const query = searchQuery?.trim().toLowerCase() ?? '';
   const building = buildingFilter && buildingFilter !== 'all' ? buildingFilter.toLowerCase() : null;
 
   for (const room of timetable.classrooms) {
-    // Optional filters
-    if (query && !room.name.toLowerCase().includes(query)) {
-      continue;
-    }
-    if (building && !room.buildingName?.toLowerCase().includes(building)) {
-      continue;
-    }
+    if (query && !room.name.toLowerCase().includes(query)) continue;
+    if (building && !room.buildingName?.toLowerCase().includes(building)) continue;
 
-    const key = `${day.index}:${period.number}:${room.id}`;
-    const occupantDetails = timetable.occupiedSlots.get(key);
-
-    if (occupantDetails && occupantDetails.length > 0) {
-      occupiedRooms.push({
-        id: room.id,
-        name: room.name,
-        short: room.short,
-        buildingName: room.buildingName || 'General',
-        details: occupantDetails,
-      });
+    const details = timetable.occupiedSlots.get(day.index + ':' + period.number + ':' + room.id);
+    const listedRoom = { id: room.id, name: room.name, short: room.short, buildingName: room.buildingName || 'General' };
+    if (details?.length) {
+      occupiedRooms.push({ ...listedRoom, details });
     } else {
-      freeRooms.push({
-        id: room.id,
-        name: room.name,
-        short: room.short,
-        buildingName: room.buildingName || 'General',
-      });
+      freeRooms.push(listedRoom);
     }
   }
-
   return {
-    day,
-    period,
+    day, period, freeRooms, occupiedRooms, metadata: timetable.metadata,
     totalClassrooms: freeRooms.length + occupiedRooms.length,
     freeCount: freeRooms.length,
     occupiedCount: occupiedRooms.length,
-    freeRooms,
-    occupiedRooms,
-    metadata: timetable.metadata,
   };
 }
 
-/**
- * Maps a given Date to the corresponding day index and period.
- * EduPage days: 0 = Monday, 1 = Tuesday, ..., 5 = Saturday. (Sunday is not in timetable).
- */
-export function getCurrentPeriod(
-  periods: Period[],
-  days: Day[],
-  refDate: Date = new Date()
-): { day: Day | null; period: Period | null; isOutsideSchedule: boolean; currentTimeStr: string; message?: string } {
-  // Time format "HH:mm" in local timezone
-  const hours = String(refDate.getHours()).padStart(2, '0');
-  const minutes = String(refDate.getMinutes()).padStart(2, '0');
-  const currentTimeStr = `${hours}:${minutes}`;
-
-  // JavaScript day: 0 is Sunday, 1 is Monday, ..., 6 is Saturday
-  const jsDay = refDate.getDay();
-  let dayIndex: number | null = null;
-  if (jsDay === 0) {
-    // Sunday
-    return {
-      day: null,
-      period: null,
-      isOutsideSchedule: true,
-      currentTimeStr,
-      message: 'Sunday is outside the regular timetable schedule.',
-    };
-  } else {
-    // Monday (1) -> index 0, Saturday (6) -> index 5
-    dayIndex = jsDay - 1;
-  }
-
-  const matchedDay = days.find((d) => d.index === dayIndex);
-  if (!matchedDay) {
-    return {
-      day: null,
-      period: null,
-      isOutsideSchedule: true,
-      currentTimeStr,
-      message: 'Selected day is not part of active timetable days.',
-    };
-  }
-
-  // Find if currentTimeStr falls between any period's startTime and endTime
-  const matchedPeriod = periods.find((p) => {
-    return currentTimeStr >= p.startTime && currentTimeStr < p.endTime;
-  });
-
-  if (!matchedPeriod) {
-    return {
-      day: matchedDay,
-      period: null,
-      isOutsideSchedule: true,
-      currentTimeStr,
-      message: 'No active timetable period right now.',
-    };
-  }
-
+export function serializeAvailability(availability: AvailabilityResult): ApiResponseFreeRooms {
+  const { day, period, freeRooms, occupiedRooms, ...totals } = availability;
   return {
-    day: matchedDay,
-    period: matchedPeriod,
-    isOutsideSchedule: false,
-    currentTimeStr,
+    ...totals,
+    day: day.name,
+    dayIndex: day.index,
+    period: { number: period.number, name: period.name, start: period.startTime, end: period.endTime },
+    freeRooms: freeRooms.map(({ buildingName, ...room }) => ({ ...room, building: buildingName })),
+    occupiedRooms: occupiedRooms.map(({ buildingName, details, ...room }) => ({
+      ...room,
+      building: buildingName,
+      details,
+      class: details.map((item) => item.classes.join(', ')).filter(Boolean).join('; ') || 'General',
+      subject: details.map((item) => item.subject).join('; '),
+      subjectShort: details.map((item) => item.subjectShort).join('; '),
+      teacher: details.map((item) => item.teachers.join(', ')).filter(Boolean).join('; ') || 'N/A',
+      startPeriod: details[0]?.startPeriod,
+      duration: details[0]?.duration,
+    })),
   };
 }
 
-export function getCurrentAvailability(
-  timetable: ParsedTimetable,
-  refDate: Date = new Date()
-): CurrentStatusResult {
-  const detection = getCurrentPeriod(timetable.periods, timetable.days, refDate);
-
-  if (detection.isOutsideSchedule || !detection.day || !detection.period) {
-    return {
-      hasActivePeriod: false,
-      message: detection.message || 'No active timetable period right now.',
-      currentTimeString: detection.currentTimeStr,
-      currentDay: detection.day || undefined,
-    };
-  }
-
-  const availability = getAvailability(timetable, {
-    dayIndex: detection.day.index,
-    periodNumber: detection.period.number,
-  });
-
+export function getCurrentPeriod(periods: Period[], days: Day[], refDate = new Date()) {
+  const { clock, today, activePeriod } = getCampusSchedule(days, periods, refDate.getTime());
   return {
-    hasActivePeriod: true,
-    currentDay: detection.day,
-    currentPeriod: detection.period,
-    currentTimeString: detection.currentTimeStr,
-    availability,
+    day: today ?? null,
+    period: activePeriod ?? null,
+    currentTimeStr: clock.time,
+    isOutsideSchedule: !activePeriod,
+    message: activePeriod ? undefined : 'No active timetable period right now.',
   };
 }
 
-export function getClassTimetable(
-  timetable: ParsedTimetable,
-  classId: string
-): ClassTimetableResult | null {
+export function getCurrentAvailability(timetable: ParsedTimetable, refDate = new Date()): CurrentStatusResult {
+  const { clock, today, activePeriod, nextSlot, inPublishedRange } = getCampusSchedule(
+    timetable.days, timetable.periods, refDate.getTime(), timetable.metadata.validity,
+  );
+  return {
+    hasActivePeriod: Boolean(activePeriod),
+    currentDay: today,
+    currentPeriod: activePeriod,
+    currentTimeString: clock.time,
+    nextDay: nextSlot?.day,
+    nextPeriod: nextSlot?.period,
+    ...(today && activePeriod
+      ? { availability: getAvailability(timetable, { dayIndex: today.index, periodNumber: activePeriod.number }) }
+      : { message: inPublishedRange ? 'No active timetable period right now.' : 'Outside the published timetable dates.' }),
+  };
+}
+
+export function getClassTimetable(timetable: ParsedTimetable, classId: string): ClassTimetableResult | null {
   const classInfo = timetable.classesById.get(classId);
   if (!classInfo) return null;
 
   const scheduleByDay: Record<number, ClassScheduleItem[]> = {};
+  const periodByNumber = new Map(timetable.periods.map((period) => [period.number, period]));
 
   for (const day of timetable.days) {
-    scheduleByDay[day.index] = [];
-
-    for (const period of timetable.periods) {
-      const classKey = `${classId}:${day.index}:${period.number}`;
-      const slots = timetable.classSlots.get(classKey);
-
-      if (slots && slots.length > 0) {
-        for (const slot of slots) {
-          scheduleByDay[day.index].push({
-            dayIndex: day.index,
-            dayName: day.name,
-            periodNumber: period.number,
-            periodTime: `${period.startTime} - ${period.endTime}`,
-            subject: slot.subject,
-            subjectShort: slot.subjectShort,
-            classrooms: slot.classes, // In parser, classes field contains room names for classSlots
-            teachers: slot.teachers,
-            duration: slot.duration,
-            startPeriod: slot.startPeriod,
-          });
-        }
-      }
-    }
+    scheduleByDay[day.index] = timetable.periods.flatMap((period) => {
+      const slots = timetable.classSlots.get([classId, day.index, period.number].join(':')) ?? [];
+      return slots.map((slot) => ({
+        cardId: slot.cardId,
+        dayIndex: day.index,
+        dayName: day.name,
+        periodNumber: period.number,
+        periodTime: period.startTime + ' - ' + period.endTime,
+        subject: slot.subject,
+        subjectShort: slot.subjectShort,
+        classrooms: slot.classrooms,
+        teachers: slot.teachers,
+        groups: slot.groups,
+        duration: slot.duration,
+        startPeriod: slot.startPeriod,
+        endPeriod: slot.endPeriod,
+        startTime: periodByNumber.get(slot.startPeriod)!.startTime,
+        endTime: periodByNumber.get(slot.endPeriod)!.endTime,
+      }));
+    });
   }
 
+  return { classInfo, scheduleByDay, allDays: timetable.days, allPeriods: timetable.periods };
+}
+
+export function getBootstrapData(timetable: ParsedTimetable, batchId = '', now = Date.now()): BootstrapData {
+  const { roomSlot } = getCampusSchedule(timetable.days, timetable.periods, now, timetable.metadata.validity);
+  const initialDayIndex = roomSlot.day.index;
+  const initialPeriodNum = roomSlot.period.number;
   return {
-    classInfo,
-    scheduleByDay,
-    allDays: timetable.days,
-    allPeriods: timetable.periods,
+    serverTime: now,
+    days: timetable.days,
+    periods: timetable.periods,
+    classes: timetable.classes,
+    metadata: timetable.metadata,
+    diagnostics: timetable.diagnostics,
+    currentStatus: getCurrentAvailability(timetable, new Date(now)),
+    initialDayIndex,
+    initialPeriodNum,
+    initialAvailability: serializeAvailability(getAvailability(timetable, { dayIndex: initialDayIndex, periodNumber: initialPeriodNum })),
+    initialBatchId: batchId,
+    initialClassTimetable: batchId ? getClassTimetable(timetable, batchId) : null,
   };
 }

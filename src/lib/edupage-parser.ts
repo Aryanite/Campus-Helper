@@ -9,8 +9,10 @@ import {
   Teacher,
   TimetableMetadata,
   OccupiedRoomDetail,
+  ClassSlot,
   TimetableDiagnostics,
 } from './types';
+import { CAMPUS_TIME_ZONE } from './campus-clock';
 
 export interface ParsedTimetable {
   metadata: TimetableMetadata;
@@ -25,17 +27,24 @@ export interface ParsedTimetable {
   // Map key: `${dayIndex}:${periodNumber}:${classroomId}`
   occupiedSlots: Map<string, OccupiedRoomDetail[]>;
   // Map key: `${classId}:${dayIndex}:${periodNumber}`
-  classSlots: Map<string, OccupiedRoomDetail[]>;
+  classSlots: Map<string, ClassSlot[]>;
   diagnostics: TimetableDiagnostics;
 }
 
 function getBuildingName(roomName: string): string {
   const trimmed = roomName.trim();
-  if (trimmed.startsWith('EB')) return 'Engineering Block (EB)';
+  if (/^(?:LAB )?EB\b/i.test(trimmed)) return 'Engineering Block (EB)';
+  if (/^(?:LAB )?SVH\b/i.test(trimmed)) return 'SVH';
   if (trimmed.toLowerCase().includes('foundation')) return 'Foundation Block';
   if (trimmed.toLowerCase().includes('law')) return 'Law Block';
   if (trimmed.toLowerCase().includes('lab')) return 'Specialized Labs';
   return 'Campus / Other';
+}
+
+function normalizeTime(value: unknown): string {
+  const match = /^(\d{1,2}):(\d{2})(?::00)?$/.exec(String(value ?? '').trim());
+  if (!match || Number(match[1]) > 23 || Number(match[2]) > 59) return '';
+  return `${match[1].padStart(2, '0')}:${match[2]}`;
 }
 
 export function parseEduPageResponse(
@@ -54,13 +63,15 @@ export function parseEduPageResponse(
   const metadata: TimetableMetadata = {
     schoolName: globalsRow.settings?.m_strPrintHeaderText || 'School of Computer Science and Engineering',
     institution: globalsRow.reg_name || 'IILM University, Greater Noida',
-    validity: globalsRow.settings?.m_strDateBellowTimeTable || 'Validity: 17/8/2026 - 31/1/2027',
+    validity: globalsRow.settings?.m_strDateBellowTimeTable || '',
     year: globalsRow.edupage_year || 2026,
     lastUpdated: new Date(cacheTimestamp).toLocaleTimeString('en-US', {
       hour: '2-digit',
       minute: '2-digit',
       hour12: true,
+      timeZone: CAMPUS_TIME_ZONE,
     }),
+    fetchedAt: cacheTimestamp,
     isFallback,
   };
 
@@ -70,8 +81,8 @@ export function parseEduPageResponse(
     id: String(d.id),
     name: String(d.name),
     short: String(d.short || d.name.slice(0, 2)),
-    index,
-  }));
+    index: /^\d$/.test(String(d.id)) ? Number(d.id) : index,
+  })).sort((a, b) => a.index - b.index);
 
   // Fallback days if empty
   if (days.length === 0) {
@@ -92,18 +103,16 @@ export function parseEduPageResponse(
     .map((p) => ({
       id: String(p.id),
       period: String(p.period || p.id),
-      number: parseInt(p.period || p.id, 10) || 1,
+      number: Number(p.period ?? p.id),
       name: String(p.name || p.period || p.id),
       short: String(p.short || p.name || p.period),
-      startTime: String(p.starttime || '00:00'),
-      endTime: String(p.endtime || '00:00'),
+      startTime: normalizeTime(p.starttime),
+      endTime: normalizeTime(p.endtime),
     }))
+    .filter((period) => Number.isInteger(period.number) && period.startTime && period.endTime > period.startTime)
     .sort((a, b) => a.number - b.number);
 
-  const periodsByNumber = new Map<number, Period>();
-  for (const p of periods) {
-    periodsByNumber.set(p.number, p);
-  }
+  const periodIndices = new Map(periods.map((period, index) => [period.number, index]));
 
   // 4. Classrooms
   const rawClassrooms = tablesMap.get('classrooms')?.data_rows || [];
@@ -166,6 +175,7 @@ export function parseEduPageResponse(
 
   // 8. Lessons
   const rawLessons = tablesMap.get('lessons')?.data_rows || [];
+  const groupsById = new Map((tablesMap.get('groups')?.data_rows || []).map((group) => [String(group.id), group]));
   const lessonsById = new Map<string, any>();
   let multiPeriodLessonsCount = 0;
   for (const l of rawLessons) {
@@ -178,7 +188,7 @@ export function parseEduPageResponse(
   // 9. Cards and Placements
   const rawCards = tablesMap.get('cards')?.data_rows || [];
   const occupiedSlots = new Map<string, OccupiedRoomDetail[]>();
-  const classSlots = new Map<string, OccupiedRoomDetail[]>();
+  const classSlots = new Map<string, ClassSlot[]>();
 
   let placedCardsCount = 0;
   let unplacedCardsCount = 0;
@@ -189,7 +199,7 @@ export function parseEduPageResponse(
   let unresolvedPeriodIds = 0;
 
   for (const card of rawCards) {
-    const periodStr = card.period ? String(card.period).trim() : '';
+    const periodStr = String(card.period ?? '').trim();
     const daysMask = card.days ? String(card.days).trim() : '';
     const roomIds: string[] = Array.isArray(card.classroomids)
       ? card.classroomids.map(String)
@@ -197,13 +207,15 @@ export function parseEduPageResponse(
       ? [String(card.classroomids)]
       : [];
 
-    if (!periodStr || !daysMask) {
+    const placedDays = days.filter(({ index }) => daysMask[index] === '1');
+    if (!periodStr || placedDays.length === 0) {
       unplacedCardsCount++;
       continue;
     }
 
-    const startPeriodNum = parseInt(periodStr, 10);
-    if (isNaN(startPeriodNum) || !periodsByNumber.has(startPeriodNum)) {
+    const startPeriodNum = Number(periodStr);
+    const startIndex = periodIndices.get(startPeriodNum);
+    if (startIndex === undefined) {
       unresolvedPeriodIds++;
       continue;
     }
@@ -211,10 +223,12 @@ export function parseEduPageResponse(
     placedCardsCount++;
 
     const lesson = lessonsById.get(String(card.lessonid));
-    const duration = lesson && typeof lesson.durationperiods === 'number' ? lesson.durationperiods : 1;
+    const rawDuration = Number(lesson?.durationperiods);
+    const duration = Number.isInteger(rawDuration) && rawDuration > 0 ? rawDuration : 1;
+    const span = periods.slice(startIndex, startIndex + duration);
 
     // Resolve subject
-    let subjectName = 'Free / General Activity';
+    let subjectName = 'Scheduled activity';
     let subjectShort = 'Activity';
     if (lesson?.subjectid) {
       const subj = subjectsById.get(String(lesson.subjectid));
@@ -253,48 +267,42 @@ export function parseEduPageResponse(
       }
     }
 
-    // Iterate through active days from bitmask
-    for (let dayIdx = 0; dayIdx < days.length; dayIdx++) {
-      if (dayIdx < daysMask.length && daysMask[dayIdx] === '1') {
-        // Multi-period lesson span
-        for (let pOffset = 0; pOffset < duration; pOffset++) {
-          const currentPeriodNum = startPeriodNum + pOffset;
+    const detail: OccupiedRoomDetail = {
+      cardId: String(card.id), lessonId: String(card.lessonid), subject: subjectName, subjectShort,
+      classes: classNames, teachers: teacherNames, startPeriod: startPeriodNum,
+      duration: span.length, endPeriod: span[span.length - 1].number,
+    };
+    const rooms = [...new Set(roomIds)].flatMap((id) => {
+      const room = classroomsById.get(id);
+      if (!room) unresolvedClassroomIds++;
+      return room ? [room] : [];
+    });
+    const classrooms = rooms.map((room) => room.name);
+    const lessonGroups = Array.isArray(lesson?.groupids)
+      ? lesson.groupids.map((id: unknown) => groupsById.get(String(id)))
+      : [];
+    const classDetails = [...new Set(classIdList)].map((id) => ({
+      id,
+      slot: {
+        ...detail,
+        classrooms,
+        groups: [...new Set<string>(lessonGroups.flatMap((group: Record<string, unknown> | undefined) =>
+          group && String(group.classid) === id && !group.entireclass && group.name ? [String(group.name)] : []
+        ))],
+      },
+    }));
 
-          const detail: OccupiedRoomDetail = {
-            cardId: String(card.id),
-            lessonId: String(card.lessonid),
-            subject: subjectName,
-            subjectShort,
-            classes: classNames,
-            teachers: teacherNames,
-            startPeriod: startPeriodNum,
-            duration,
-          };
-
-          // Register in occupiedSlots for each room
-          for (const roomId of roomIds) {
-            if (!classroomsById.has(roomId)) {
-              unresolvedClassroomIds++;
-            }
-            const key = `${dayIdx}:${currentPeriodNum}:${roomId}`;
-            if (!occupiedSlots.has(key)) {
-              occupiedSlots.set(key, []);
-            }
-            occupiedSlots.get(key)!.push(detail);
-          }
-
-          // Register in classSlots for class timetable view
-          for (const cid of classIdList) {
-            const classKey = `${cid}:${dayIdx}:${currentPeriodNum}`;
-            if (!classSlots.has(classKey)) {
-              classSlots.set(classKey, []);
-            }
-            classSlots.get(classKey)!.push({
-              ...detail,
-              // include room names for the class timetable
-              classes: roomIds.map((rid) => classroomsById.get(rid)?.name || rid),
-            });
-          }
+    for (const { index } of placedDays) {
+      for (const { number } of span) {
+        for (const room of rooms) {
+          const key = `${index}:${number}:${room.id}`;
+          if (!occupiedSlots.has(key)) occupiedSlots.set(key, []);
+          occupiedSlots.get(key)!.push(detail);
+        }
+        for (const { id, slot } of classDetails) {
+          const key = `${id}:${index}:${number}`;
+          if (!classSlots.has(key)) classSlots.set(key, []);
+          classSlots.get(key)!.push(slot);
         }
       }
     }

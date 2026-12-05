@@ -1,5 +1,6 @@
 import fs from 'fs';
 import path from 'path';
+import { randomUUID } from 'crypto';
 import { RawEduPageResponse } from './types';
 
 interface CacheEntry {
@@ -13,6 +14,18 @@ let memoryCache: CacheEntry | null = null;
 const BASE_URL = process.env.EDUPAGE_BASE_URL || 'https://iilmgn.edupage.org';
 const TIMETABLE_NUM = process.env.TIMETABLE_NUM || '37';
 const CACHE_TTL_MS = parseInt(process.env.CACHE_TTL_MS || '3600000', 10); // default 1 hour
+const CACHE_DIR = path.join(process.cwd(), 'data');
+const RUNTIME_CACHE_FILENAME = '.edupage-cache.json';
+const RUNTIME_CACHE = path.join(CACHE_DIR, RUNTIME_CACHE_FILENAME);
+
+function isTimetableResponse(value: unknown): value is RawEduPageResponse {
+  const tables = (value as RawEduPageResponse | null)?.r?.dbiAccessorRes?.tables;
+  if (!Array.isArray(tables)) return false;
+  return ['periods', 'days', 'classrooms', 'classes', 'lessons', 'cards'].every((id) =>
+    tables.some((table) => table?.id === id && Array.isArray(table.data_rows)
+      && (id !== 'periods' && id !== 'days' || table.data_rows.length > 0)),
+  );
+}
 
 function getFallbackFilePath(): string {
   return path.join(process.cwd(), 'data', 'fallback-timetable.json');
@@ -21,38 +34,45 @@ function getFallbackFilePath(): string {
 function loadFallbackData(): RawEduPageResponse {
   const filePath = getFallbackFilePath();
   if (fs.existsSync(filePath)) {
-    const raw = fs.readFileSync(filePath, 'utf-8');
-    return JSON.parse(raw) as RawEduPageResponse;
+    const data: unknown = JSON.parse(fs.readFileSync(filePath, 'utf-8'));
+    if (isTimetableResponse(data)) return data;
+    throw new Error('Fallback timetable data is invalid.');
   }
   throw new Error('Fallback timetable data not found on disk.');
 }
 
 function saveCacheToDisk(data: RawEduPageResponse) {
+  const temporaryPath = `${RUNTIME_CACHE}.${randomUUID()}.tmp`;
   try {
-    const dir = path.join(process.cwd(), 'data');
-    if (!fs.existsSync(dir)) {
-      fs.mkdirSync(dir, { recursive: true });
-    }
-    const filePath = path.join(dir, 'live-cache.json');
-    fs.writeFileSync(filePath, JSON.stringify(data));
+    fs.mkdirSync(CACHE_DIR, { recursive: true });
+    fs.writeFileSync(temporaryPath, JSON.stringify(data));
+    fs.renameSync(temporaryPath, RUNTIME_CACHE);
   } catch (err) {
     console.error('Failed to save timetable to disk cache:', err);
+    try {
+      fs.rmSync(temporaryPath, { force: true });
+    } catch (cleanupError) {
+      console.error('Failed to clean up the temporary timetable cache:', cleanupError);
+    }
   }
 }
 
-function loadDiskCache(): { data: RawEduPageResponse; timestamp: number } | null {
-  try {
-    const filePath = path.join(process.cwd(), 'data', 'live-cache.json');
-    if (fs.existsSync(filePath)) {
+function loadDiskCache(): CacheEntry | null {
+  for (const filename of [RUNTIME_CACHE_FILENAME, 'live-cache.json']) {
+    const filePath = path.join(process.cwd(), 'data', filename);
+    if (!fs.existsSync(filePath)) continue;
+    try {
       const stats = fs.statSync(filePath);
-      const raw = fs.readFileSync(filePath, 'utf-8');
+      const data: unknown = JSON.parse(fs.readFileSync(filePath, 'utf-8'));
+      if (!isTimetableResponse(data)) continue;
       return {
-        data: JSON.parse(raw) as RawEduPageResponse,
+        data,
         timestamp: stats.mtimeMs,
+        isFallback: filename !== RUNTIME_CACHE_FILENAME,
       };
+    } catch (err) {
+      console.error('Error reading disk cache:', err);
     }
-  } catch (err) {
-    console.error('Error reading disk cache:', err);
   }
   return null;
 }
@@ -60,11 +80,7 @@ function loadDiskCache(): { data: RawEduPageResponse; timestamp: number } | null
 function initMemoryCacheFromDisk(): void {
   const disk = loadDiskCache();
   if (disk) {
-    memoryCache = {
-      data: disk.data,
-      timestamp: disk.timestamp,
-      isFallback: false,
-    };
+    memoryCache = disk;
     return;
   }
 
@@ -72,7 +88,7 @@ function initMemoryCacheFromDisk(): void {
     const fallback = loadFallbackData();
     memoryCache = {
       data: fallback,
-      timestamp: Date.now(),
+      timestamp: fs.statSync(getFallbackFilePath()).mtimeMs,
       isFallback: true,
     };
   } catch (err) {
@@ -84,7 +100,6 @@ function initMemoryCacheFromDisk(): void {
 let inflightFetch: Promise<{ data: RawEduPageResponse; isFallback: boolean; timestamp: number }> | null = null;
 
 async function doLiveFetch(): Promise<{ data: RawEduPageResponse; isFallback: boolean; timestamp: number }> {
-  const now = Date.now();
   try {
     // 1. Obtain anonymous session cookie from EduPage
     const getRes = await fetch(`${BASE_URL}/timetable/`, {
@@ -122,24 +137,23 @@ async function doLiveFetch(): Promise<{ data: RawEduPageResponse; isFallback: bo
       throw new Error(`EduPage timetable endpoint responded with status ${postRes.status}`);
     }
 
-    const json = await postRes.json();
-
-    if (!json?.r?.dbiAccessorRes?.tables) {
+    const json: unknown = await postRes.json();
+    if (!isTimetableResponse(json)) {
       throw new Error('EduPage response did not contain expected dbiAccessorRes.tables');
     }
 
     // Success! Update memory and disk cache
     memoryCache = {
-      data: json as RawEduPageResponse,
-      timestamp: now,
+      data: json,
+      timestamp: Date.now(),
       isFallback: false,
     };
-    saveCacheToDisk(json as RawEduPageResponse);
+    saveCacheToDisk(json);
 
     return {
       data: memoryCache.data,
       isFallback: false,
-      timestamp: now,
+      timestamp: memoryCache.timestamp,
     };
   } catch (error) {
     console.warn('EduPage live fetch failed, falling back to cached snapshot:', (error as Error).message);
@@ -150,24 +164,21 @@ async function doLiveFetch(): Promise<{ data: RawEduPageResponse; isFallback: bo
     }
 
     if (memoryCache) {
-      return {
-        data: memoryCache.data,
-        isFallback: true,
-        timestamp: memoryCache.timestamp,
-      };
+      memoryCache = { ...memoryCache, isFallback: true };
+      return memoryCache;
     }
 
     const fallback = loadFallbackData();
     memoryCache = {
       data: fallback,
-      timestamp: now,
+      timestamp: fs.statSync(getFallbackFilePath()).mtimeMs,
       isFallback: true,
     };
 
     return {
       data: fallback,
       isFallback: true,
-      timestamp: now,
+      timestamp: memoryCache.timestamp,
     };
   }
 }
@@ -207,7 +218,7 @@ export async function fetchTimetable(forceRefresh = false): Promise<{ data: RawE
     const isExpired = now - memoryCache.timestamp >= CACHE_TTL_MS;
     const canAttemptBackgroundFetch = now - lastFetchAttempt >= MIN_FETCH_COOLDOWN_MS;
 
-    if (isExpired && canAttemptBackgroundFetch && !inflightFetch) {
+    if ((isExpired || memoryCache.isFallback) && canAttemptBackgroundFetch && !inflightFetch) {
       // Trigger safe non-blocking background revalidation with cooldown
       getOrStartInflightFetch().catch((err) => {
         console.warn('Background timetable revalidation failed:', (err as Error).message);
@@ -217,7 +228,7 @@ export async function fetchTimetable(forceRefresh = false): Promise<{ data: RawE
     // Return instant cached data without blocking the user
     return {
       data: memoryCache.data,
-      isFallback: memoryCache.isFallback,
+      isFallback: memoryCache.isFallback || isExpired,
       timestamp: memoryCache.timestamp,
     };
   }

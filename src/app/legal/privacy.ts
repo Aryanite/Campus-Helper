@@ -5,12 +5,12 @@ export const PRIVACY_POLICY = {
     {
       heading: '1. No Personal Data Collection',
       content:
-        'CampusHelper does not require user accounts, email addresses, phone numbers, or institutional passwords. We do not track, profile, or sell personal student identity data.',
+        'Free Period does not require user accounts, email addresses, phone numbers, or institutional passwords. We do not track, profile, or sell personal student identity data.',
     },
     {
       heading: '2. Client-Side Preferences & Local Storage',
       content:
-        'When you select a preferred student batch (e.g. 2CSE13) or toggle display filters, your preferences are stored strictly on your local device via standard browser localStorage. This data never leaves your client device.',
+        'The browser saves your selected section on your device. When you view its timetable, the app sends the section identifier to the Free Period server to look up the schedule.',
     },
     {
       heading: '3. EduPage Session Handling',
@@ -20,7 +20,7 @@ export const PRIVACY_POLICY = {
     {
       heading: '4. Analytics & Cookies',
       content:
-        'CampusHelper operates zero third-party advertising cookies, zero social tracking pixels, and zero cross-site monitoring scripts. Diagnostic logs are strictly ephemeral and anonymized for uptime monitoring.',
+        'Free Period operates zero third-party advertising cookies, zero social tracking pixels, and zero cross-site monitoring scripts. Diagnostic logs are strictly ephemeral and anonymized for uptime monitoring.',
     },
   ],
 };

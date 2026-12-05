@@ -1,159 +1,133 @@
-'use client';
-
-import React from 'react';
-import { Day, Period } from '@/lib/types';
+import { useState } from 'react';
+import type { ApiResponseFreeRooms, Day, Period } from '@/lib/types';
+import { RoomRow, type RoomRowData } from '@/components/RoomRow';
 
 interface FilterBarProps {
   days: Day[];
   periods: Period[];
-  selectedDayIndex: number;
-  onSelectDay: (index: number) => void;
-  selectedPeriodNum: number;
-  onSelectPeriod: (num: number) => void;
-  currentPeriodNum?: number;
-  currentDayIndex?: number;
-  isLive: boolean;
-  onJumpToNow: () => void;
-  searchQuery: string;
-  onSearchChange: (query: string) => void;
-  viewMode: 'free' | 'all';
-  onViewModeChange: (mode: 'free' | 'all') => void;
-  freeCount: number;
-  totalCount: number;
+  day: Day;
+  period: Period;
+  onSelect: (day: number, period: number) => void;
+  following: boolean;
+  onFollow: () => void;
+  viewingCurrent: boolean;
+  followLabel: string;
+  availability: ApiResponseFreeRooms | null;
+  loading: boolean;
+  error: boolean;
+  onRetry: () => void;
+  savedSource: boolean;
+  refreshFailed: boolean;
+}
+
+const byName = new Intl.Collator('en', { numeric: true, sensitivity: 'base' });
+const buildingOrder = ['Engineering Block (EB)', 'Foundation Block', 'Law Block', 'SVH', 'Specialized Labs', 'Campus / Other'];
+
+function normalize(value: string) {
+  return value.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
 }
 
 export function FilterBar({
-  days,
-  periods,
-  selectedDayIndex,
-  onSelectDay,
-  selectedPeriodNum,
-  onSelectPeriod,
-  currentPeriodNum,
-  currentDayIndex,
-  isLive,
-  onJumpToNow,
-  searchQuery,
-  onSearchChange,
-  viewMode,
-  onViewModeChange,
-  freeCount,
-  totalCount,
+  days, periods, day, period, onSelect, following, onFollow, viewingCurrent, followLabel,
+  availability, loading, error, onRetry, savedSource, refreshFailed,
 }: FilterBarProps) {
-  const isViewingLive = isLive && currentDayIndex === selectedDayIndex && currentPeriodNum === selectedPeriodNum;
+  const [search, setSearch] = useState('');
+  const [building, setBuilding] = useState('');
+  const [mode, setMode] = useState<'free' | 'all'>('free');
+  const query = normalize(search);
+  const records: RoomRowData[] = availability ? [...availability.freeRooms, ...availability.occupiedRooms] : [];
+  const buildings = Array.from(new Set(records.map((room) => room.building))).sort((a, b) =>
+    buildingOrder.indexOf(a) - buildingOrder.indexOf(b) || byName.compare(a, b),
+  );
+  const matches = records.filter((room) => {
+    if (building && room.building !== building) return false;
+    const terms = [room.name, room.short, room.building];
+    if (mode === 'all' && 'details' in room) terms.push(room.subject, room.class, room.teacher);
+    return terms.some((term) => normalize(term).includes(query));
+  });
+  const grouped = new Map<string, RoomRowData[]>();
+  for (const room of matches.sort((a, b) => byName.compare(a.name, b.name))) {
+    if (mode === 'free' && 'details' in room) continue;
+    const group = grouped.get(room.building) ?? [];
+    group.push(room);
+    grouped.set(room.building, group);
+  }
+  const resultCount = Array.from(grouped.values()).reduce((count, group) => count + group.length, 0);
+  const source = refreshFailed ? 'Timetable update unavailable' : savedSource ? 'Saved EduPage timetable' : 'EduPage timetable';
 
   return (
-    <div className="filter-panel">
-      {/* 1. Time Selector Bar (Day & Period) */}
-      <div className="time-selector-bar">
-        <div className="time-select-wrap day-wrap">
-          <label htmlFor="day-select" className="time-select-label">Day</label>
-          <div className="select-container">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="select-prefix-icon">
-              <rect x="3" y="4" width="18" height="18" rx="2" ry="2" />
-              <line x1="16" y1="2" x2="16" y2="6" />
-              <line x1="8" y1="2" x2="8" y2="6" />
-              <line x1="3" y1="10" x2="21" y2="10" />
-            </svg>
-            <select
-              id="day-select"
-              className="time-dropdown"
-              value={selectedDayIndex}
-              onChange={(e) => onSelectDay(Number(e.target.value))}
-              aria-label="Select day"
-            >
-              {days.map((d) => (
-                <option key={d.id} value={d.index}>
-                  {d.name} {currentDayIndex === d.index ? '• Today' : ''}
-                </option>
-              ))}
-            </select>
-            <svg className="dropdown-caret" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
-              <polyline points="6 9 12 15 18 9" />
-            </svg>
-          </div>
-        </div>
-
-        <div className="time-select-wrap period-wrap">
-          <label htmlFor="period-select" className="time-select-label">Period</label>
-          <div className="select-container">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="select-prefix-icon">
-              <circle cx="12" cy="12" r="10" />
-              <polyline points="12 6 12 12 16 14" />
-            </svg>
-            <select
-              id="period-select"
-              className="time-dropdown"
-              value={selectedPeriodNum}
-              onChange={(e) => onSelectPeriod(Number(e.target.value))}
-              aria-label="Select period"
-            >
-              {periods.map((p) => {
-                const isCurrent = currentDayIndex === selectedDayIndex && currentPeriodNum === p.number;
-                return (
-                  <option key={p.id} value={p.number}>
-                    Period {p.number} ({p.startTime} – {p.endTime}) {isCurrent ? '• Live Now' : ''}
-                  </option>
-                );
-              })}
-            </select>
-            <svg className="dropdown-caret" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
-              <polyline points="6 9 12 15 18 9" />
-            </svg>
-          </div>
-        </div>
-
-        {!isViewingLive && isLive && (
-          <button
-            id="jump-now-btn"
-            className="btn-jump-live"
-            onClick={onJumpToNow}
-            title="Return to current active period"
-          >
-            ⚡ Jump to Now
-          </button>
-        )}
+    <section id="room-finder" className="room-finder" aria-labelledby="rooms-title" tabIndex={-1}>
+      <div className="section-head">
+        <h2 id="rooms-title">Room finder</h2>
+        <button className="follow-button" type="button" aria-pressed={following} onClick={onFollow}>
+          <span className="target-icon" aria-hidden="true" />{followLabel}
+        </button>
       </div>
 
-      {/* 2. Search & Toggle Bar (Building search removed) */}
-      <div className="search-row">
-        <div className="search-bar">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-            <circle cx="11" cy="11" r="8" />
-            <line x1="21" y1="21" x2="16.65" y2="16.65" />
-          </svg>
-          <input
-            id="room-search"
-            type="text"
-            placeholder="Search room, subject, teacher..."
-            value={searchQuery}
-            onChange={(e) => onSearchChange(e.target.value)}
-            aria-label="Search rooms"
-          />
-          {searchQuery && (
-            <button className="clear-btn" onClick={() => onSearchChange('')} aria-label="Clear search">
-              ✕
-            </button>
-          )}
-        </div>
-
-        <div className="toggle-row">
-          <button
-            id="toggle-free"
-            className={`toggle-chip ${viewMode === 'free' ? 'active' : ''}`}
-            onClick={() => onViewModeChange('free')}
-          >
-            Free <span className="count">{freeCount}</span>
-          </button>
-          <button
-            id="toggle-all"
-            className={`toggle-chip ${viewMode === 'all' ? 'active' : ''}`}
-            onClick={() => onViewModeChange('all')}
-          >
-            All <span className="count">{totalCount}</span>
-          </button>
-        </div>
+      <div className="slot-controls">
+        <label>Day
+          <select value={day.index} onChange={(event) => onSelect(Number(event.target.value), period.number)}>
+            {days.map((option) => <option key={option.index} value={option.index}>{option.name}</option>)}
+          </select>
+        </label>
+        <label>Period
+          <select value={period.number} onChange={(event) => onSelect(day.index, Number(event.target.value))}>
+            {periods.map((item) => <option key={item.number} value={item.number}>P{item.number} · {item.startTime}–{item.endTime}</option>)}
+          </select>
+        </label>
       </div>
-    </div>
+
+      <div className="room-toolbar">
+        <div className="room-modes" role="group" aria-label="Room availability filter">
+          <button type="button" aria-pressed={mode === 'free'} onClick={() => setMode('free')}>Free only</button>
+          <button type="button" aria-pressed={mode === 'all'} onClick={() => setMode('all')}>All rooms</button>
+        </div>
+        <label className="building-control">
+          <span className="sr-only">Building</span>
+          <select value={building} onChange={(event) => setBuilding(event.target.value)} disabled={!buildings.length}>
+            <option value="">All buildings</option>
+            {building && !buildings.includes(building) && <option value={building}>{building}</option>}
+            {buildings.map((name) => <option key={name}>{name}</option>)}
+          </select>
+        </label>
+        <label className="room-search">
+          <span className="sr-only">Search rooms</span>
+          <span className="search-icon" aria-hidden="true" />
+          <input type="search" value={search} onChange={(event) => setSearch(event.target.value)}
+            placeholder={mode === 'free' ? 'Search room or building' : 'Room, subject or teacher'} />
+        </label>
+      </div>
+
+      <div className="result-heading">
+        <div>
+          <p role="status" className="room-count">
+            {loading ? 'Loading rooms…' : error ? 'Rooms unavailable' :
+              <><strong>{resultCount}</strong> {mode === 'free' ? 'free ' : ''}{resultCount === 1 ? 'room' : 'rooms'}</>}
+          </p>
+          <p className="result-slot">{viewingCurrent ? 'Current period' : day.name + ' · Period ' + period.number} <span>·</span> {period.startTime}–{period.endTime}</p>
+        </div>
+        <p className="room-source" title="Availability is based on scheduled bookings.">{source}</p>
+      </div>
+
+      <div className="room-results" aria-busy={loading}>
+        {error ? <div className="empty-state"><p>Room availability couldn’t be loaded.</p><button type="button" onClick={onRetry}>Try again</button></div> :
+          !loading && (resultCount > 0 ? buildings.map((name) => {
+            const rooms = grouped.get(name);
+            return rooms && (
+              <div className="building-group" key={name}>
+                <h3>{name}</h3>
+                <ul className="directory-grid">{rooms.map((room) => <RoomRow room={room} key={room.id} />)}</ul>
+              </div>
+            );
+          }) : (
+            <div className="empty-state">
+              <p>{mode === 'free' && matches.length ? 'No free rooms match these filters.' : search || building ? 'No rooms match these filters.' : 'No rooms are listed for this slot.'}</p>
+              {mode === 'free' && matches.length > 0 && <button type="button" onClick={() => setMode('all')}>Show all rooms</button>}
+              {(search || building) && <button type="button" onClick={() => { setSearch(''); setBuilding(''); }}>Clear filters</button>}
+            </div>
+          ))}
+      </div>
+      <p className="availability-note">Free means no class is booked in the timetable. Room access can vary.</p>
+    </section>
   );
 }

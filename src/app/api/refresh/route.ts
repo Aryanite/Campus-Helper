@@ -6,7 +6,9 @@ export async function POST() {
     const timetable = await getTimetableService(true);
     return NextResponse.json({
       success: true,
-      message: 'Timetable cache successfully refreshed from EduPage.',
+      message: timetable.metadata.isFallback
+        ? 'EduPage is unavailable. Using a saved timetable.'
+        : 'Timetable cache refreshed from EduPage.',
       lastUpdated: timetable.metadata.lastUpdated,
       isFallback: timetable.metadata.isFallback,
       diagnostics: timetable.diagnostics,
