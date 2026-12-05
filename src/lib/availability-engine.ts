@@ -122,6 +122,7 @@ export function getClassTimetable(timetable: ParsedTimetable, classId: string): 
         classrooms: slot.classrooms,
         teachers: slot.teachers,
         groups: slot.groups,
+        groupIds: slot.groupIds,
         duration: slot.duration,
         startPeriod: slot.startPeriod,
         endPeriod: slot.endPeriod,
@@ -131,7 +132,8 @@ export function getClassTimetable(timetable: ParsedTimetable, classId: string): 
     });
   }
 
-  return { classInfo, scheduleByDay, allDays: timetable.days, allPeriods: timetable.periods };
+  return { classInfo, scheduleByDay, allDays: timetable.days, allPeriods: timetable.periods,
+    sectionGroups: timetable.sectionGroups.get(classId) ?? [] };
 }
 
 export function getBootstrapData(timetable: ParsedTimetable, batchId = '', now = Date.now()): BootstrapData {

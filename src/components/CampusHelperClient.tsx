@@ -4,19 +4,22 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { getCampusSchedule, isTimeZone } from '@/lib/campus-clock';
 import { getAvailability, getBootstrapData, getClassTimetable, serializeAvailability } from '@/lib/availability-engine';
 import { getCurrentClasses } from '@/lib/class-agenda';
+import { personalizeTimetable, type PreferenceAnswers, type StudentProfile } from '@/lib/student-timetable';
 import { parseEduPageResponse, type ParsedTimetable } from '@/lib/edupage-parser';
 import { connectEduPage, SOURCE_STORAGE_KEY, type ImportedTimetable } from '@/lib/timetable-source';
 import type { ApiResponseFreeRooms, BootstrapData, ClassTimetableResult } from '@/lib/types';
-import { CommandHeader } from '@/components/CommandHeader';
-import { LivePulseStrip } from '@/components/LivePulseStrip';
+import { CommandHeader, type CampusView, type ViewLink } from '@/components/CommandHeader';
 import { DEFAULT_ROOM_FILTERS, FilterBar } from '@/components/FilterBar';
-import { BatchSchedule } from '@/components/BatchSchedule';
+import { BatchSchedule, TimetableGlance } from '@/components/BatchSchedule';
+import { NearbyRoom } from '@/components/NearbyRoom';
 import { LegalModal } from '@/components/LegalModal';
 import { SettingsDialog } from '@/components/SettingsDialog';
+import { TimetableSetup } from '@/components/TimetableSetup';
 
 type Resource<T> = { data: T | null; error: boolean; loading: boolean; retry: () => void };
 const REFRESH_MS = 5 * 60_000;
 const DEFAULT_SOURCE_KEY = 'freeperiod_use_iilm';
+const EMPTY_PROFILE: StudentProfile = { section: '', answers: {} };
 
 function roomsUrl(day: number, period: number) {
   return '/api/free-rooms?day=' + day + '&period=' + period;
@@ -55,10 +58,30 @@ function useResource<T>(url: string | null, version: string, seed: T | null = nu
 export function CampusHelperClient({ initialData }: { initialData: BootstrapData }) {
   const [source, setSource] = useState<ImportedTimetable | null>(null);
   const [savedSource, setSavedSource] = useState<ImportedTimetable | null>(null);
-  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState<'settings' | 'source' | null>(null);
+  const [requestedView, setRequestedView] = useState<CampusView>('room-finder');
   const [sourceMessage, setSourceMessage] = useState('');
+  const [sourceChanged, setSourceChanged] = useState(0);
   const [externalStale, setExternalStale] = useState(false);
   const [legal, setLegal] = useState<'terms' | 'privacy' | null>(null);
+
+  useEffect(() => {
+    const readView = () => {
+      const next = location.hash === '#my-timetable' ? 'my-timetable' : 'room-finder';
+      const outgoing = document.getElementById(next === 'my-timetable' ? 'room-finder' : 'my-timetable');
+      if (outgoing?.contains(document.activeElement)) {
+        requestAnimationFrame(() => document.getElementById(next)?.focus({ preventScroll: true }));
+      }
+      setRequestedView(next);
+    };
+    readView();
+    window.addEventListener('hashchange', readView);
+    window.addEventListener('popstate', readView);
+    return () => {
+      window.removeEventListener('hashchange', readView);
+      window.removeEventListener('popstate', readView);
+    };
+  }, []);
 
   useEffect(() => {
     try {
@@ -112,10 +135,25 @@ export function CampusHelperClient({ initialData }: { initialData: BootstrapData
     }
   }, [source]);
   const showRooms = !personal || Boolean(source?.roomCoverage && personal.timetable.classrooms.length);
+  const view = showRooms ? requestedView : 'my-timetable';
   const sourceKey = personal && source ? source.link ?? 'pdf:' + source.fetchedAt : 'iilm';
+
+  const navigate: ViewLink = (event, destination) => {
+    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    if (view !== destination) {
+      history.pushState(null, '', '#' + destination);
+      setRequestedView(destination);
+    }
+    requestAnimationFrame(() => {
+      window.scrollTo(0, 0);
+      document.getElementById(destination)?.focus({ preventScroll: true });
+    });
+  };
 
   function applySource(next: ImportedTimetable | null) {
     setSource(next);
+    setSourceChanged((count) => count + 1);
     if (next) setSavedSource(next);
     setExternalStale(false);
     setSourceMessage('');
@@ -131,14 +169,16 @@ export function CampusHelperClient({ initialData }: { initialData: BootstrapData
 
   return (
     <>
-      <a href={showRooms ? '#room-finder' : '#my-timetable'} className="skip-link">
-        {showRooms ? 'Skip to room finder' : 'Skip to my timetable'}
-      </a>
-      <CommandHeader showRooms={showRooms} onSettings={() => setSettingsOpen(true)} />
+      <a href="#workspace-main" className="skip-link" onClick={(event) => {
+        event.preventDefault();
+        document.getElementById('workspace-main')?.focus();
+      }}>Skip to main content</a>
+      <CommandHeader showRooms={showRooms} view={view} onNavigate={navigate} onSettings={() => setSettingsOpen('settings')} />
+      <span className="sr-only" role="status">{sourceChanged > 0 && !sourceMessage ? <span key={sourceChanged}>Timetable source updated.</span> : ''}</span>
       {sourceMessage && <p className="page-width source-notice" role="status">{sourceMessage}</p>}
       <Workspace key={sourceKey} initialData={personal?.snapshot ?? initialData} personal={personal?.timetable ?? null}
         sourceKey={sourceKey} showRooms={showRooms} sourceLabel={personal && source?.kind === 'pdf' ? 'PDF timetable' : 'EduPage timetable'}
-        externalStale={externalStale} />
+        externalStale={externalStale} view={view} onNavigate={navigate} onOpenSource={() => setSettingsOpen('source')} />
       <footer className="page-width app-footer">
         <span>{personal?.timetable.metadata.institution ?? 'IILM University · School of Computer Science & Engineering'}</span>
         <div>
@@ -148,7 +188,8 @@ export function CampusHelperClient({ initialData }: { initialData: BootstrapData
       </footer>
       <LegalModal type={legal} onClose={() => setLegal(null)} />
       {settingsOpen && <SettingsDialog source={savedSource} active={Boolean(personal)} onApply={applySource}
-        institution={personal?.timetable.metadata.institution ?? 'IILM University'} onClose={() => setSettingsOpen(false)} />}
+        institution={personal?.timetable.metadata.institution ?? 'IILM University'} startAtSource={settingsOpen === 'source'}
+        onClose={() => setSettingsOpen(null)} />}
     </>
   );
 }
@@ -160,29 +201,45 @@ interface WorkspaceProps {
   showRooms: boolean;
   sourceLabel: string;
   externalStale: boolean;
+  view: CampusView;
+  onNavigate: ViewLink;
+  onOpenSource: () => void;
 }
 
-function Workspace({ initialData, personal, sourceKey, showRooms, sourceLabel, externalStale }: WorkspaceProps) {
+function Workspace({ initialData, personal, sourceKey, showRooms, sourceLabel, externalStale, view, onNavigate, onOpenSource }: WorkspaceProps) {
   const [snapshot, setSnapshot] = useState(initialData);
   const [now, setNow] = useState(initialData.serverTime);
-  const [savedSection, setSavedSection] = useState('');
+  const [profile, setProfile] = useState<StudentProfile>(EMPTY_PROFILE);
+  const [setupOpen, setSetupOpen] = useState(false);
+  const [draftSectionId, setDraftSectionId] = useState('');
+  const [draftAnswers, setDraftAnswers] = useState<PreferenceAnswers>({});
+  const profileRestored = useRef(false);
   const [roomSelection, setRoomSelection] = useState<{ day: number; period: number } | null>(null);
   const [roomFilters, setRoomFilters] = useState(DEFAULT_ROOM_FILTERS);
   const [refreshFailed, setRefreshFailed] = useState(false);
-  const sectionPicker = useRef<HTMLButtonElement>(null);
   const sectionKey = personal ? 'campushelper_batch:' + sourceKey : 'campushelper_batch';
+  const profileKey = 'freeperiod_student:' + sourceKey;
   const isPersonal = Boolean(personal);
   const onlySection = isPersonal && initialData.classes.length === 1 ? initialData.classes[0].name : '';
 
   useEffect(() => {
-    let stored = '';
+    if (profileRestored.current) return;
+    profileRestored.current = true;
+    let saved: StudentProfile | null = null;
+    let legacySection = '';
     try {
-      stored = localStorage.getItem(sectionKey) ?? '';
+      legacySection = localStorage.getItem(sectionKey) ?? '';
+      const stored = localStorage.getItem(profileKey);
+      if (stored) {
+        const parsed: StudentProfile = JSON.parse(stored);
+        if (typeof parsed.section === 'string' && parsed.answers && typeof parsed.answers === 'object') saved = parsed;
+      }
     } catch {
       // The timetable still works when storage is unavailable.
     }
-    setSavedSection(stored || onlySection);
-  }, [sectionKey, onlySection]);
+    const startingProfile = saved ?? { section: legacySection || onlySection, answers: {} };
+    setProfile(startingProfile);
+  }, [onlySection, profileKey, sectionKey]);
 
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout>;
@@ -235,7 +292,7 @@ function Workspace({ initialData, personal, sourceKey, showRooms, sourceLabel, e
   const activeSnapshot = personal ? initialData : snapshot;
   const { days, periods, classes, metadata } = activeSnapshot;
   const campus = getCampusSchedule(days, periods, now, metadata.validity, metadata.timeZone);
-  const section = classes.find((item) => item.name === savedSection || item.id === savedSection);
+  const section = classes.find((item) => item.name === profile.section || item.id === profile.section);
   const selectedDay = days.find((item) => item.index === roomSelection?.day) ?? campus.roomSlot.day;
   const selectedPeriod = periods.find((item) => item.number === roomSelection?.period) ?? campus.roomSlot.period;
   const viewingCurrent = campus.today?.index === selectedDay.index && campus.activePeriod?.number === selectedPeriod.number;
@@ -253,58 +310,54 @@ function Workspace({ initialData, personal, sourceKey, showRooms, sourceLabel, e
   const classResource = useResource<ClassTimetableResult>(
     !personal && section ? '/api/class-timetable?classId=' + encodeURIComponent(section.id) : null, version, localClass,
   );
-  const liveDay = campus.today?.index;
-  const livePeriod = campus.activePeriod?.number;
-  const separateLiveSlot = showRooms && !viewingCurrent && liveDay !== undefined && livePeriod !== undefined;
-  const liveSeed = separateLiveSlot && liveDay === activeSnapshot.initialDayIndex && livePeriod === activeSnapshot.initialPeriodNum
-    ? activeSnapshot.initialAvailability : null;
-  const localLiveRooms = useMemo(() => personal && separateLiveSlot ? serializeAvailability(getAvailability(personal, {
-    dayIndex: liveDay, periodNumber: livePeriod,
-  })) : null, [personal, separateLiveSlot, liveDay, livePeriod]);
-  const backgroundLive = useResource<ApiResponseFreeRooms>(
-    separateLiveSlot && !personal ? roomsUrl(liveDay, livePeriod) : null, version, localLiveRooms ?? liveSeed,
+  const personalization = useMemo(() => classResource.data ? personalizeTimetable(classResource.data, profile.answers) : null,
+    [classResource.data, profile.answers]);
+  const personalSchedule = personalization?.schedule ?? null;
+  const unselected = personalization?.questions.some((question) => !question.options.some((option) => option.value === profile.answers[question.id])) ?? false;
+  const draftSection = classes.find((item) => item.id === draftSectionId);
+  const localDraft = useMemo(() => personal && draftSection ? getClassTimetable(personal, draftSection.id) : null, [personal, draftSection]);
+  const draftResource = useResource<ClassTimetableResult>(
+    !personal && setupOpen && draftSection ? '/api/class-timetable?classId=' + encodeURIComponent(draftSection.id) : null,
+    version, localDraft ?? (draftSection && draftSection.id === section?.id ? classResource.data : null),
   );
-  const liveRooms = separateLiveSlot ? backgroundLive : roomResource;
-  const currentClasses = classResource.data ? getCurrentClasses(classResource.data, campus) : [];
+  const currentClasses = personalSchedule ? getCurrentClasses(personalSchedule, campus) : [];
 
-  function browseLiveRooms() {
-    setRoomSelection(null);
-    setRoomFilters(DEFAULT_ROOM_FILTERS);
-  }
-
-  function selectSection(name: string) {
-    setSavedSection(name);
+  function saveProfile(next: StudentProfile) {
+    setProfile(next);
     try {
-      if (name) localStorage.setItem(sectionKey, name);
-      else localStorage.removeItem(sectionKey);
+      localStorage.setItem(profileKey, JSON.stringify(next));
     } catch {
       // Selection works for this visit without storage.
     }
   }
 
+  function openSetup() {
+    setDraftSectionId(section?.id ?? '');
+    setDraftAnswers(profile.answers);
+    setSetupOpen(true);
+  }
+
   return (
-      <main className="page-width">
-        <LivePulseStrip campus={campus} periods={periods} institution={personal ? metadata.institution : undefined}
-          timeZone={metadata.timeZone} hasRoomFinder={showRooms} now={now}
-          contextKey={[section?.id, liveDay, livePeriod].join(':')}
-          liveRoom={showRooms ? {
-            availability: liveRooms.data, currentClasses, hasSection: Boolean(section), loadingClass: classResource.loading,
-            classError: classResource.error, loadingRooms: liveRooms.loading, roomError: liveRooms.error,
-            savedSource: Boolean(liveRooms.data && (liveRooms.data.metadata.isFallback || refreshFailed || externalStale)),
-            onChooseSection: () => sectionPicker.current?.click(), onBrowseRooms: browseLiveRooms, onRetryRooms: liveRooms.retry,
-          } : null} />
+      <main className="page-width campus-main" id="workspace-main" tabIndex={-1}>
+        <p className="campus-context">
+          <span>{personal ? metadata.institution : 'IILM University · Greater Noida'}</span>
+          {metadata.timeZone && <span className="campus-time" title={metadata.timeZone}><time>{campus.clock.time}</time>{metadata.timeZone === 'Asia/Kolkata' && ' IST'}</span>}
+        </p>
         {!showRooms && <p className="schedule-only-note">
           {sourceLabel === 'PDF timetable' ? 'Room availability requires a PDF covering all bookings for its listed rooms.'
             : 'This public EduPage timetable provides class schedules. Room availability requires public room schedules.'}
         </p>}
-        <div className={showRooms ? 'workspace' : 'workspace workspace--schedule'}>
+        <div hidden={view !== 'my-timetable'}>
           <BatchSchedule
-            campus={campus} days={days} classes={classes} section={section}
-            onSelect={selectSection} schedule={classResource.data} loading={classResource.loading}
+            key={section?.id ?? 'unselected'} campus={campus} days={days} classes={classes} section={section}
+            onOpenSetup={openSetup} schedule={personalSchedule} loading={classResource.loading}
             error={classResource.error} onRetry={classResource.retry} savedSource={metadata.isFallback || refreshFailed || externalStale}
-            expandWeek={!showRooms} sectionPickerRef={sectionPicker}
+            incomplete={unselected} onOpenSource={onOpenSource}
           />
-          {showRooms && <FilterBar
+        </div>
+        {showRooms && <div hidden={view !== 'room-finder'}>
+          <div className="rooms-workspace">
+          <FilterBar
             days={days} periods={periods} day={selectedDay} period={selectedPeriod}
             onSelect={(day, period) => setRoomSelection({ day, period })}
             following={!roomSelection} onFollow={() => setRoomSelection(null)}
@@ -315,8 +368,33 @@ function Workspace({ initialData, personal, sourceKey, showRooms, sourceLabel, e
             refreshFailed={refreshFailed || externalStale}
             sourceLabel={sourceLabel}
             filters={roomFilters} onChangeFilters={setRoomFilters}
-          />}
-        </div>
+            upcoming={Boolean(campus.nextSlot)}
+            recommendation={viewingCurrent && roomResource.data && currentClasses.length > 0 && <NearbyRoom
+              key={`${section?.id}:${campus.clock.date}:${campus.activePeriod?.number}`}
+              availability={roomResource.data} currentClasses={currentClasses} />}
+          />
+          <aside className="rooms-companion" aria-labelledby="rooms-companion-title">
+            <h2 id="rooms-companion-title">My timetable</h2>
+            {section && <p className="companion-section">{section.name}</p>}
+            {personalSchedule ? <TimetableGlance campus={campus} schedule={personalSchedule} incomplete={unselected} />
+              : <p className="companion-hint">{section ? classResource.error ? 'Timetable unavailable.' : 'Loading your classes…'
+                : 'See your next class, room, and weekly schedule.'}</p>}
+            <a href="#my-timetable" onClick={(event) => onNavigate(event, 'my-timetable')}>
+              {section ? 'Open timetable' : 'Set up my timetable'} <span aria-hidden="true">→</span>
+            </a>
+          </aside>
+          </div>
+        </div>}
+        {setupOpen && <TimetableSetup classes={classes} section={draftSection} timetable={draftResource.data}
+          answers={draftAnswers} hadProfile={Boolean(profile.section)} loading={draftResource.loading}
+          error={draftResource.error} onRetry={draftResource.retry}
+          onSelectSection={(id) => {
+            setDraftSectionId(id);
+            setDraftAnswers(id === section?.id ? profile.answers : {});
+          }}
+          onAnswer={(id, value) => setDraftAnswers((previous) => ({ ...previous, [id]: value }))}
+          onSave={saveProfile}
+          onSkip={() => saveProfile(EMPTY_PROFILE)} onClose={() => setSetupOpen(false)} />}
       </main>
   );
 }

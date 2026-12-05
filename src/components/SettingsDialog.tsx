@@ -9,17 +9,20 @@ interface SettingsDialogProps {
   source: ImportedTimetable | null;
   active: boolean;
   institution: string;
+  startAtSource?: boolean;
   onApply: (source: ImportedTimetable | null) => void;
   onClose: () => void;
 }
 
-export function SettingsDialog({ source, active, institution, onApply, onClose }: SettingsDialogProps) {
+export function SettingsDialog({ source, active, institution, startAtSource = false, onApply, onClose }: SettingsDialogProps) {
   const dialog = useRef<HTMLDialogElement>(null);
   const returnFocus = useRef<HTMLElement | null>(null);
   const controller = useRef<AbortController | null>(null);
   const title = useRef<HTMLHeadingElement>(null);
   const sourceButton = useRef<HTMLButtonElement>(null);
-  const [showSource, setShowSource] = useState(false);
+  const zoneControl = useRef<HTMLDetailsElement>(null);
+  const reviewTitle = useRef<HTMLHeadingElement>(null);
+  const [showSource, setShowSource] = useState(startAtSource);
   const [mode, setMode] = useState<'edupage' | 'pdf'>(source?.kind ?? 'edupage');
   const [link, setLink] = useState(source?.link ?? '');
   const browserZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -28,6 +31,8 @@ export function SettingsDialog({ source, active, institution, onApply, onClose }
     ? String(source.raw.r.dbiAccessorRes.tables.find((table) => table.id === 'globals')?.data_rows[0]?.reg_name ?? '') : '');
   const [defaultSection, setDefaultSection] = useState('');
   const [rows, setRows] = useState(source?.reviewText ?? '');
+  const [showReview, setShowReview] = useState(Boolean(source?.reviewText));
+  const [fileName, setFileName] = useState('');
   const [extracted, setExtracted] = useState('');
   const [roomCoverage, setRoomCoverage] = useState(source?.kind === 'pdf' && source.roomCoverage);
   const [message, setMessage] = useState('');
@@ -69,6 +74,11 @@ export function SettingsDialog({ source, active, institution, onApply, onClose }
 
   async function readFile(file: File | undefined) {
     if (!file) return;
+    setFileName(file.name);
+    setRows('');
+    setExtracted('');
+    setShowReview(false);
+    setRoomCoverage(false);
     setError('');
     setMessage('');
     setBusy(true);
@@ -95,7 +105,10 @@ export function SettingsDialog({ source, active, institution, onApply, onClose }
         setError(detail || 'Couldn’t read this PDF. Try a text-based copy, or enter the rows manually.');
       }
     } finally {
-      if (!request.signal.aborted) setBusy(false);
+      if (!request.signal.aborted) {
+        setShowReview(true);
+        setBusy(false);
+      }
     }
   }
 
@@ -104,6 +117,10 @@ export function SettingsDialog({ source, active, institution, onApply, onClose }
     setError('');
     const zone = timeZone.trim();
     if (!isTimeZone(zone)) {
+      if (zoneControl.current) {
+        zoneControl.current.open = true;
+        zoneControl.current.querySelector('input')?.focus();
+      }
       setError('Choose a valid campus time zone, such as Asia/Kolkata or Europe/London.');
       return;
     }
@@ -141,7 +158,9 @@ export function SettingsDialog({ source, active, institution, onApply, onClose }
     <dialog className={showSource ? 'source-dialog' : 'settings-dialog'} ref={dialog} aria-labelledby="settings-title" onClose={() => {
       controller.current?.abort();
       onClose();
-      returnFocus.current?.focus();
+      requestAnimationFrame(() => (returnFocus.current?.isConnected && !returnFocus.current.closest('[hidden]') ? returnFocus.current
+        : document.querySelector<HTMLElement>('.campus-main section[id][tabindex]:not([hidden] section)')
+          ?? document.querySelector<HTMLButtonElement>('.settings-trigger'))?.focus({ preventScroll: true }));
     }}
       onClick={(event) => { if (event.target === event.currentTarget) dialog.current?.close(); }}>
       <div className="dialog-inner">
@@ -167,12 +186,6 @@ export function SettingsDialog({ source, active, institution, onApply, onClose }
         </div>
 
         <form className="source-form" onSubmit={submit}>
-          <label>Campus time zone
-            <input value={timeZone} onChange={(event) => setTimeZone(event.target.value)} list="campus-timezone-options"
-              placeholder="Asia/Kolkata" required maxLength={64} />
-            <datalist id="campus-timezone-options">{[...zones].map((zone) => <option key={zone} value={zone} />)}</datalist>
-          </label>
-
           {mode === 'edupage' ? (
             <label>Public EduPage link
               <input type="url" value={link} onChange={(event) => setLink(event.target.value)}
@@ -181,10 +194,6 @@ export function SettingsDialog({ source, active, institution, onApply, onClose }
             </label>
           ) : (
             <>
-              <div className="source-fields">
-                <label>University or school<input value={school} onChange={(event) => setSchool(event.target.value)} required maxLength={120} /></label>
-                <label>Default section <small>(optional)</small><input value={defaultSection} onChange={(event) => setDefaultSection(event.target.value)} maxLength={100} placeholder="My section" /></label>
-              </div>
               <label>PDF file
                 <input type="file" accept=".pdf,application/pdf" disabled={busy} onChange={(event) => {
                   void readFile(event.target.files?.[0]);
@@ -192,8 +201,19 @@ export function SettingsDialog({ source, active, institution, onApply, onClose }
                 }} />
                 <small>Text-based PDFs work best. The file stays in this browser.</small>
               </label>
+              {fileName && <p className="source-file-name" role="status">{busy ? 'Reading ' : 'Selected file: '}{fileName}</p>}
+              {!showReview && !busy && <button type="button" className="quiet-button source-manual" onClick={() => {
+                setShowReview(true);
+                requestAnimationFrame(() => reviewTitle.current?.focus());
+              }}>Enter classes manually</button>}
+              {showReview && <div className="source-review">
+              <h3 tabIndex={-1} ref={reviewTitle}>Review classes</h3>
               {message && <p className="source-message" role="status">{message}</p>}
-              <label>Review class rows
+              <div className="source-fields">
+                <label>University or school<input value={school} onChange={(event) => setSchool(event.target.value)} required maxLength={120} /></label>
+                <label>Default section <small>(optional)</small><input value={defaultSection} onChange={(event) => setDefaultSection(event.target.value)} maxLength={100} placeholder="My section" /></label>
+              </div>
+              <label>Class rows
                 <small id="source-row-format">{REVIEW_FORMAT}. Section, room, and teacher are optional.</small>
                 <textarea value={rows} onChange={(event) => setRows(event.target.value)} required maxLength={2400000}
                   aria-describedby="source-row-format" placeholder="Monday | 09:00 | 10:00 | Mathematics | Year 1 | B204" rows={6} />
@@ -208,13 +228,22 @@ export function SettingsDialog({ source, active, institution, onApply, onClose }
                 <input type="checkbox" checked={roomCoverage} onChange={(event) => setRoomCoverage(event.target.checked)} />
                 <span>This timetable covers all bookings for its listed rooms<small>Enable the room finder for those rooms.</small></span>
               </label>
+              </div>}
             </>
           )}
 
+          <details className="source-timezone" ref={zoneControl}>
+            <summary>Campus time zone <span>{timeZone}</span></summary>
+            <label>Time zone
+              <input value={timeZone} onChange={(event) => setTimeZone(event.target.value)} list="campus-timezone-options"
+                placeholder="Asia/Kolkata" maxLength={64} />
+              <datalist id="campus-timezone-options">{[...zones].map((zone) => <option key={zone} value={zone} />)}</datalist>
+            </label>
+          </details>
           {error && <p className="source-error" role="alert">{error}</p>}
-          <button type="submit" className="source-apply" disabled={busy}>
-            {busy ? mode === 'pdf' ? 'Reading PDF…' : 'Connecting…' : mode === 'pdf' ? 'Use this timetable' : 'Connect EduPage'}
-          </button>
+          {(mode === 'edupage' || showReview) && <button type="submit" className="source-apply" disabled={busy}>
+            {busy ? 'Connecting…' : mode === 'pdf' ? 'Use this timetable' : 'Connect EduPage'}
+          </button>}
         </form>
         </>}
       </div>

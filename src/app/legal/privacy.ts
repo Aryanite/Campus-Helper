@@ -10,7 +10,7 @@ export const PRIVACY_POLICY = {
     {
       heading: '2. Client-Side Preferences & Local Storage',
       content:
-        'The browser saves your selected section on your device. When you view its timetable, the app sends the section identifier to the Free Period server to look up the schedule.',
+        'Your section, elective, and group selections are saved in your browser. The app sends the section identifier to the Free Period server to look up the section timetable. It applies your elective and group selections on your device.',
     },
     {
       heading: '3. EduPage Session Handling',

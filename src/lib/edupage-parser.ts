@@ -10,6 +10,7 @@ import {
   TimetableMetadata,
   OccupiedRoomDetail,
   ClassSlot,
+  SectionGroup,
   TimetableDiagnostics,
 } from './types';
 import { CAMPUS_TIME_ZONE } from './campus-clock';
@@ -28,6 +29,7 @@ export interface ParsedTimetable {
   occupiedSlots: Map<string, OccupiedRoomDetail[]>;
   // Map key: `${classId}:${dayIndex}:${periodNumber}`
   classSlots: Map<string, ClassSlot[]>;
+  sectionGroups: Map<string, SectionGroup[]>;
   diagnostics: TimetableDiagnostics;
 }
 
@@ -175,7 +177,28 @@ export function parseEduPageResponse(
 
   // 8. Lessons
   const rawLessons = tablesMap.get('lessons')?.data_rows || [];
-  const groupsById = new Map((tablesMap.get('groups')?.data_rows || []).map((group) => [String(group.id), group]));
+  const rawGroups = tablesMap.get('groups')?.data_rows ?? [];
+  const divisions = tablesMap.get('divisions')?.data_rows ?? [];
+  const divisionByGroup = new Map<string, string>();
+  const divisionGroups = new Map<string, string[]>();
+  for (const division of divisions) {
+    if (!Array.isArray(division.groupids)) continue;
+    const ids = division.groupids.map(String);
+    divisionGroups.set(String(division.id), ids);
+    for (const id of ids) divisionByGroup.set(id, String(division.ascttdivision || division.id));
+  }
+  const groupsById = new Map(rawGroups.map((group) => [String(group.id), group]));
+  const sectionGroups = new Map<string, SectionGroup[]>();
+  for (const group of rawGroups) {
+    if (group.entireclass || !group.classid || !group.name || /^(all|entire class)$/i.test(String(group.name).trim())) continue;
+    const id = String(group.id);
+    const division = String(group.ascttdivision || divisionByGroup.get(id) || group.divisionid || '');
+    if (!division) continue;
+    const sectionId = String(group.classid);
+    const groups = sectionGroups.get(sectionId) ?? [];
+    groups.push({ id, name: String(group.name).trim(), division });
+    sectionGroups.set(sectionId, groups);
+  }
   const lessonsById = new Map<string, any>();
   let multiPeriodLessonsCount = 0;
   for (const l of rawLessons) {
@@ -281,16 +304,22 @@ export function parseEduPageResponse(
     const lessonGroups = Array.isArray(lesson?.groupids)
       ? lesson.groupids.map((id: unknown) => groupsById.get(String(id)))
       : [];
-    const classDetails = [...new Set(classIdList)].map((id) => ({
-      id,
-      slot: {
-        ...detail,
-        classrooms,
-        groups: [...new Set<string>(lessonGroups.flatMap((group: Record<string, unknown> | undefined) =>
-          group && String(group.classid) === id && !group.entireclass && group.name ? [String(group.name)] : []
-        ))],
-      },
-    }));
+    const classDetails = [...new Set(classIdList)].map((id) => {
+      const groupsForSection = lessonGroups.filter((group: Record<string, unknown> | undefined) => group && String(group.classid) === id);
+      const classData = lesson?.classdata?.[id];
+      const inferred = !groupsForSection.length && typeof classData?.groups === 'string'
+        ? (divisionGroups.get(String(classData.divisionid)) ?? [])
+          .filter((_, index) => classData.groups[index] === '1').map((groupId) => groupsById.get(groupId))
+        : [];
+      const specific = [...groupsForSection, ...inferred].flatMap((group) =>
+        group && String(group.classid) === id && !group.entireclass && group.name ? [{ name: String(group.name).trim(), id: String(group.id) }] : [],
+      );
+      return {
+        id,
+        slot: { ...detail, classrooms, groups: [...new Set(specific.map((group) => group.name))],
+          groupIds: [...new Set(specific.map((group) => group.id))] },
+      };
+    });
 
     for (const { index } of placedDays) {
       for (const { number } of span) {
@@ -342,6 +371,7 @@ export function parseEduPageResponse(
     teachersById,
     occupiedSlots,
     classSlots,
+    sectionGroups,
     diagnostics,
   };
 }

@@ -85,6 +85,13 @@ export interface OccupiedRoomDetail {
 export interface ClassSlot extends OccupiedRoomDetail {
   classrooms: string[];
   groups: string[];
+  groupIds: string[];
+}
+
+export interface SectionGroup {
+  id: string;
+  name: string;
+  division: string;
 }
 
 export interface OccupiedRoom {
@@ -140,6 +147,7 @@ export interface ClassScheduleItem {
   startTime: string;
   endTime: string;
   groups: string[];
+  groupIds: string[];
 }
 
 export interface ClassTimetableResult {
@@ -147,6 +155,7 @@ export interface ClassTimetableResult {
   scheduleByDay: Record<number, ClassScheduleItem[]>;
   allDays: Day[];
   allPeriods: Period[];
+  sectionGroups: SectionGroup[];
 }
 
 export interface TimetableDiagnostics {

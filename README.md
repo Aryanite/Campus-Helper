@@ -5,7 +5,7 @@ Free Period is a room finder and section timetable for the School of Computer Sc
 ## What students can do
 
 - **Find a room** by day, period, or building. The room finder follows the current period by default, previews the next scheduled slot between periods, and keeps a manually chosen slot until you return to **Now** or **Next slot**.
-- **Check your class** by choosing your section. The app saves your choice in the browser and shows current and upcoming classes with their room, group, and teacher. The weekly view combines multi-period classes into one session.
+- **Check your classes** with the one-time setup. Pick a section and the electives, lab groups, and training choices published for it. Your choices stay in this browser and apply to the current, upcoming, and weekly class views. Use **Edit setup** to change them.
 - **Check the campus clock** in India Standard Time. The app updates while open and uses the published timetable dates for current and next classes.
 - **Keep browsing when EduPage is unavailable.** A saved timetable is labeled in the room finder. A room marked free has no scheduled class for that slot. Access and same-day changes depend on the university.
 

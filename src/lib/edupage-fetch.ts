@@ -106,7 +106,7 @@ const timetableColumns: Record<string, string[]> = {
   classes: ['id', 'name', 'short'],
   subjects: ['id', 'name', 'short', 'color'],
   teachers: ['id', 'name', 'short', 'nameprefix', 'namesuffix'],
-  groups: ['id', 'name', 'classid', 'entireclass'],
+  groups: ['id', 'name', 'classid', 'entireclass', 'ascttdivision', 'divisionid'],
   lessons: ['id', 'classids', 'subjectid', 'teacherids', 'groupids', 'durationperiods'],
   cards: ['id', 'lessonid', 'classroomids', 'period', 'days'],
 };
